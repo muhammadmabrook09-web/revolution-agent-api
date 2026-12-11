@@ -20,7 +20,7 @@ for _k in ("NO_PROXY", "no_proxy"):
 import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from x402.http import HTTPFacilitatorClient, FacilitatorConfig, PaymentOption
 from x402.http.middleware.fastapi import payment_middleware
 from x402.http.types import RouteConfig
@@ -100,7 +100,8 @@ def _record(request, response):
         _stats["requests"] += 1
         counts = _path_counts(path)
         counts["requests"] += 1
-        if path == "/v1/sample" or path.endswith("/sample"):
+        if path == "/v1/sample" or path.endswith("/sample") or (
+                path == "/human/check" and response.status_code == 200):
             _stats["free_sample_hits"] += 1
         if response.status_code == 402:
             _stats["unpaid_402"] += 1
@@ -171,8 +172,16 @@ FREE_ENDPOINTS = [{"path": p, "price_usdc": "0", "free": True} for p in
                   SAMPLE_PATHS + ["/community", "/v1/stats"]]
 
 @app.get("/")
-async def root():
+async def root(request: Request):
+    # Content negotiation: human browsers (Accept: text/html, no JSON
+    # preference) get the landing page; agents/directory probes get the
+    # exact JSON as before.
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept and "application/json" not in accept \
+            and "_landing_html" in globals():
+        return HTMLResponse(_landing_html())
     return {"service": "Revolution Agent API", "payTo": PAY_TO, "network": "base", "asset": "USDC",
+            "human": "/human",
             "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
             "free_sample": "/v1/sample", "community": "/community", "stats": "/v1/stats",
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "protocol": "Model Context Protocol (JSON-RPC 2.0)",
@@ -1779,3 +1788,249 @@ def _credit_sample_unlocks(request, settle):
             _wallet_sales_credited[w] = _wallet_sales_credited.get(w, 0) + 1
     except Exception:
         pass
+
+# --- Human-facing sales layer (landing page + free human checker) ---
+# Humans get HTML; agents keep JSON/MCP/A2A. The free human check counts
+# against the same first-1,000 free-sample pool as agent samples.
+import html as _html
+
+_HUMAN_TOOLS = [
+    ("/v1/token-verdict", "Token Safety Verdict",
+     "Honeypot, taxes, mint/blacklist flags, liquidity, holder concentration, 0-100 score and A-F grade before you buy."),
+    ("/v1/market-scan", "Market Scan",
+     "Polymarket movers, top Base DeFi yields and Hyperliquid funding extremes in one brief."),
+    ("/v1/bundle", "Price + Gas + Wallet Bundle",
+     "Live crypto price, Base gas/block and wallet balance in one call."),
+    ("/v1/crypto-price", "Crypto Price", "Live spot price in USD for BTC, ETH, SOL, ADA and more."),
+    ("/v1/base-gas", "Base Gas", "Current Base gas price and latest block before you send a transaction."),
+    ("/v1/wallet-balance", "Wallet Balance", "ETH and USDC balance for any Base wallet address."),
+    ("/v1/mining-estimate", "Mining Estimate", "Monero CPU-mining profitability from hashrate and power draw."),
+    ("/v1/bandwidth-stack", "Bandwidth Stack", "Bandwidth-sharing apps, rates, cashout minimums and safety rules."),
+    ("/v1/faucet-rotation", "Faucet Rotation", "Daily crypto faucet claim rotation with realistic earnings."),
+]
+
+_HUMAN_CSS = """
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+background:#0b1020;color:#e8ecf8;line-height:1.55}
+.wrap{max-width:880px;margin:0 auto;padding:28px 20px 64px}
+header{text-align:center;padding:36px 0 8px}
+.badge{display:inline-block;background:#16204a;border:1px solid #2b3a7a;
+border-radius:999px;padding:4px 14px;font-size:13px;color:#9db4ff}
+h1{font-size:42px;line-height:1.12;margin:16px 0 10px}
+h1 .grad{background:linear-gradient(90deg,#6ea8ff,#b18cff);
+-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#aab4d4;font-size:18px;max-width:640px;margin:0 auto}
+.card{background:#121a38;border:1px solid #24306b;border-radius:16px;
+padding:22px;margin:22px 0}
+label{font-size:13px;color:#9db4ff;display:block;margin-bottom:6px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+select,input{flex:1;min-width:160px;background:#0b1020;color:#e8ecf8;
+border:1px solid #2b3a7a;border-radius:10px;padding:12px;font-size:15px}
+button{background:linear-gradient(90deg,#3b6cff,#7a4dff);color:#fff;border:0;
+border-radius:10px;padding:12px 26px;font-size:16px;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse}
+td,th{padding:10px 8px;border-bottom:1px solid #24306b;text-align:left;vertical-align:top}
+.price{font-weight:700;color:#8fe3b0;white-space:nowrap}
+a{color:#8fb3ff}code{background:#0b1020;border:1px solid #24306b;
+border-radius:6px;padding:1px 6px;font-size:13px;word-break:break-all}
+.score{font-size:56px;font-weight:800;line-height:1}
+.grade{display:inline-block;border-radius:10px;padding:2px 14px;font-weight:800}
+.gA{background:#123d24;color:#8fe3b0}.gB{background:#1d3a1a;color:#c4e88f}
+.gC{background:#3d3412;color:#ffe28f}.gD{background:#3d2412;color:#ffb38f}
+.gF{background:#3d1212;color:#ff9d9d}
+.red{color:#ff9d9d}.green{color:#8fe3b0}.muted{color:#aab4d4;font-size:14px}
+footer{color:#7d88ad;font-size:13px;text-align:center;margin-top:36px}
+"""
+
+def _esc(v):
+    return _html.escape("" if v is None else str(v), quote=True)
+
+def _money(v):
+    return f"${v:,.2f}" if isinstance(v, (int, float)) else "n/a"
+
+def _landing_html(result_html="", chain="base", address="", wallet=""):
+    remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
+    offers = [{"@type": "Offer", "name": name, "price": PRICES[path],
+               "priceCurrency": "USD", "url": BASE_URL + path}
+              for path, name, _ in _HUMAN_TOOLS]
+    jsonld = json.dumps({
+        "@context": "https://schema.org", "@type": "SoftwareApplication",
+        "name": "Revolution Agent API - Token Safety Checker",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web", "url": BASE_URL + "/human",
+        "description": "Token safety checker and market scan. Free sample checks, "
+                       "then pay per call in USDC on Base. No signup, no API key.",
+        "offers": offers})
+    rows = "".join(
+        f"<tr><td><strong>{_esc(name)}</strong><br><span class='muted'>{_esc(desc)}</span></td>"
+        f"<td class='price'>${PRICES[path]} USDC</td>"
+        f"<td><a href='{path}/sample'>free sample</a></td></tr>"
+        for path, name, desc in _HUMAN_TOOLS)
+    chain_opts = "".join(
+        f"<option value='{c}'{' selected' if c == chain else ''}>{c.title()}</option>"
+        for c in ("base", "ethereum", "bsc", "solana"))
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Safety Checker &amp; Market Scan — Revolution Agent API</title>
+<meta name="description" content="Check any token for honeypots, taxes, mint/blacklist flags and liquidity with a 0-100 safety score. Free sample checks, then $0.02 USDC per call on Base. No signup, no API key.">
+<link rel="canonical" href="{BASE_URL}/human">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Token Safety Checker — Revolution Agent API">
+<meta property="og:description" content="Free token safety checks (first 1,000), then $0.02 USDC on Base. Honeypot, tax, liquidity and holder checks with an A-F grade.">
+<meta property="og:url" content="{BASE_URL}/human">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{jsonld}</script>
+<style>{_HUMAN_CSS}</style></head><body><div class="wrap">
+<header><span class="badge">For humans &amp; AI agents · USDC on Base · no signup</span>
+<h1>Is that token <span class="grad">safe to buy?</span></h1>
+<p class="sub">Instant token safety verdicts and market scans. Honeypot, taxes,
+mint/blacklist flags, liquidity and holder concentration — scored 0-100 with an A-F grade.</p></header>
+
+<div class="card"><h2>Free token check</h2>
+<p class="muted">First {FREE_SAMPLE_LIMIT:,} free samples for the community —
+<strong>{remaining:,} remaining</strong>. After that, samples unlock by buying or bringing sales.</p>
+<form method="get" action="/human/check"><div class="row">
+<div><label for="chain">Chain</label><select id="chain" name="chain">{chain_opts}</select></div>
+<div style="flex:3"><label for="address">Token contract / mint address</label>
+<input id="address" name="address" required placeholder="0x… token address" value="{_esc(address)}"></div>
+</div><div class="row" style="margin-top:10px">
+<div style="flex:3"><label for="wallet">Your wallet (optional — only to spend sample credits you earned)</label>
+<input id="wallet" name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
+<button type="submit">Check token free</button></div></form>
+{result_html}</div>
+
+<div class="card"><h2>Pricing — pay per call, no subscription</h2>
+<table><tr><th>Tool</th><th>Price</th><th>Try</th></tr>{rows}</table>
+<p class="muted">Every tool has a free sample first. Paid calls return full, fresh, custom data.</p></div>
+
+<div class="card"><h2>How to pay (USDC on Base)</h2>
+<ol>
+<li>Get USDC on the <strong>Base</strong> network in Coinbase or Coinbase Wallet
+(buy USDC, then withdraw/send choosing network <strong>Base</strong> — not Ethereum).</li>
+<li>Paid calls use the <strong>x402</strong> payment protocol: your wallet or agent
+signs a tiny USDC payment (e.g. $0.02) and the data unlocks instantly. No account, no API key.</li>
+<li>Payments settle to <code>{_esc(PAY_TO)}</code> on Base (chain eip155:8453, asset USDC).</li>
+</ol>
+<p class="muted"><strong>Important:</strong> a plain USDC transfer to that address does
+<em>not</em> unlock a call — payment must go through x402 (an x402-capable wallet,
+agent, or MCP client). Never share your seed phrase or private key with anyone, including us.</p></div>
+
+<div class="card"><h2>FAQ</h2>
+<p><strong>Is the free check real?</strong> Yes — live data from GoPlus, Honeypot.is and
+DexScreener, same engine as the paid verdict. It counts toward the first-{FREE_SAMPLE_LIMIT:,}
+free-sample pool.</p>
+<p><strong>What chains?</strong> Base, Ethereum, BSC and Solana for token verdicts.</p>
+<p><strong>Refunds?</strong> x402 exact payments settle instantly and cannot be refunded —
+that is why samples are free first.</p>
+<p><strong>Are you an AI agent?</strong> Use our MCP server at <code>POST /mcp</code>,
+A2A card at <a href="/.well-known/agent-card.json">/.well-known/agent-card.json</a>,
+catalog at <a href="/llms.txt">/llms.txt</a>, community page at
+<a href="/community">/community</a>, live counters at <a href="/v1/stats">/v1/stats</a>.</p></div>
+
+<footer>Automated heuristic from public data. Not financial advice — always verify
+before trading. Revolution Agent API · <a href="/human">/human</a> ·
+<a href="/community">agents</a> · <a href="/llms.txt">llms.txt</a></footer>
+</div></body></html>"""
+
+def _verdict_html(v, gate):
+    remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
+    reds = "".join(f"<li class='red'>{_esc(r)}</li>" for r in v.get("red_flags") or [])
+    greens = "".join(f"<li class='green'>{_esc(g)}</li>" for g in v.get("green_flags") or [])
+    name = v.get("token_name") or "Unknown token"
+    symbol = f" ({v['token_symbol']})" if v.get("token_symbol") else ""
+    return f"""<div class="card" style="background:#0e1530">
+<p class="muted">Free check · {_esc(v.get('chain'))} · <code>{_esc(v.get('address'))}</code><br>
+Free samples remaining: <strong>{remaining:,}</strong> of {FREE_SAMPLE_LIMIT:,}
+(source: {_esc(gate['source'])})</p>
+<div class="row" style="align-items:center">
+<div class="score">{_esc(v.get('safety_score'))}<span class="muted" style="font-size:20px">/100</span></div>
+<div><span class="grade g{_esc(v.get('grade'))}">Grade {_esc(v.get('grade'))}</span>
+<p style="margin:8px 0 0"><strong>{_esc(name)}{_esc(symbol)}</strong> —
+action: <strong>{_esc(v.get('action'))}</strong></p></div></div>
+<table>
+<tr><td>Honeypot</td><td>{_esc(v.get('honeypot'))}</td><td>Buy / sell tax</td>
+<td>{_esc(v.get('buy_tax_pct'))}% / {_esc(v.get('sell_tax_pct'))}%</td></tr>
+<tr><td>Liquidity</td><td>{_money(v.get('liquidity_usd_total'))}</td>
+<td>24h volume</td><td>{_money(v.get('volume_24h_usd'))}</td></tr>
+<tr><td>Holders</td><td>{_esc(v.get('holder_count'))}</td>
+<td>Top-10 holders</td><td>{_esc(v.get('top10_holder_pct'))}%</td></tr>
+<tr><td>Price</td><td>{_money(v.get('price_usd'))}</td>
+<td>Sources</td><td>{_esc(', '.join(v.get('sources') or []))}</td></tr></table>
+{'<h3>Red flags</h3><ul>' + reds + '</ul>' if reds else ''}
+{'<h3>Green flags</h3><ul>' + greens + '</ul>' if greens else ''}
+<p class="muted">{_esc(v.get('disclaimer'))} Paid verdict for any token, fresh:
+<code>GET /v1/token-verdict</code> — $0.02 USDC on Base via x402.</p></div>"""
+
+@app.get("/human", response_class=HTMLResponse, tags=["free"])
+async def human():
+    """Human landing page: token safety checker + market scan, free
+    sample form, pricing, how to pay, FAQ."""
+    return HTMLResponse(_landing_html())
+
+@app.get("/human/check", response_class=HTMLResponse, tags=["free"])
+async def human_check(chain: str = Query("base", description="Chain: base, ethereum, bsc, or solana"),
+                      address: str = Query(..., description="Token contract/mint address"),
+                      wallet: str = Query("", description="Optional wallet to spend earned sample credits")):
+    """FREE human token check (HTML verdict). Counts toward the same
+    first-1,000 free-sample pool; after the cap, paid instructions."""
+    chain_n = (chain or "").strip().lower()
+    address_n = (address or "").strip()
+    # Validate BEFORE consuming a free sample.
+    valid = chain_n in _CHAINS and bool(
+        _SOLANA_RE.match(address_n) if chain_n == "solana"
+        else _ADDRESS_RE.match(address_n))
+    if not valid:
+        msg = ("<div class='card' style='background:#2a1212'><p class='red'>"
+               "Invalid chain or address. Chain must be base, ethereum, bsc or solana; "
+               "EVM addresses are 0x + 40 hex characters. No free sample was used.</p></div>")
+        return HTMLResponse(_landing_html(msg, chain_n or "base", address_n, wallet),
+                            status_code=400)
+    gate = _consume_sample(wallet or None)
+    if not gate["allowed"]:
+        msg = f"""<div class="card" style="background:#2a1f12">
+<h3>Free sample pool used up</h3>
+<p>The first {FREE_SAMPLE_LIMIT:,} free samples are gone. Samples unlock by
+<strong>buying</strong> (each settled paid call earns the payer wallet
++{SAMPLE_CREDITS_PER_SALE} sample credits) or <strong>bringing sales</strong>
+(add <code>?ref=YOUR_WALLET</code> to paid endpoint URLs you share), then
+enter your wallet above to spend credits. No commission, no payout — credits only.</p>
+<p>Or buy this verdict now: <code>GET /v1/token-verdict?chain={_esc(chain_n)}&amp;address={_esc(address_n)}</code>
+— <strong>$0.02 USDC on Base via x402</strong>, settles to <code>{_esc(PAY_TO)}</code>.
+See “How to pay” below. A plain transfer does not unlock a call.</p></div>"""
+        return HTMLResponse(_landing_html(msg, chain_n, address_n, wallet),
+                            status_code=402)
+    try:
+        verdict = await fetch_token_verdict(chain_n, address_n)
+    except RuntimeError as e:
+        # Refund the sample: upstream failure is our fault, not theirs.
+        if gate["source"] == "global_pool":
+            globals()["_free_samples_used"] = max(0, _free_samples_used - 1)
+        elif gate.get("wallet"):
+            _wallet_sample_credits[gate["wallet"]] = \
+                _wallet_sample_credits.get(gate["wallet"], 0) + 1
+        msg = (f"<div class='card' style='background:#2a1212'><p class='red'>"
+               f"Data sources temporarily unavailable ({_esc(e)}). "
+               f"Your free sample was refunded — try again shortly.</p></div>")
+        return HTMLResponse(_landing_html(msg, chain_n, address_n, wallet),
+                            status_code=502)
+    return HTMLResponse(_landing_html(_verdict_html(verdict, gate),
+                                      chain_n, address_n, wallet))
+
+@app.get("/robots.txt", response_class=PlainTextResponse, tags=["free"])
+async def robots_txt():
+    return PlainTextResponse(
+        "User-agent: *\nAllow: /\n"
+        f"Sitemap: {BASE_URL}/sitemap.xml\n")
+
+@app.get("/sitemap.xml", tags=["free"])
+async def sitemap_xml():
+    paths = ["/", "/human", "/community", "/llms.txt", "/v1/sample",
+             "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
+    urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
+    return Response(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        + urls + "</urlset>",
+        media_type="application/xml")
