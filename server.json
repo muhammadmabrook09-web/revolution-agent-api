@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "description": "x402 tools for agents: token verdicts, market scans, prices. Free samples, then USDC on Base.",
+  "name": "io.github.muhammadmabrook09-web/revolution-agent-api",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://revolution-agent-api.onrender.com/mcp"
+    }
+  ],
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/muhammadmabrook09-web/revolution-agent-api"
+  },
+  "version": "1.2.0",
+  "websiteUrl": "https://revolution-agent-api.onrender.com/community"
+}
