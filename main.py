@@ -1,9 +1,10 @@
-"""Revolution Agent API - production x402 seller (Base mainnet USDC).
+"""Revolution Agent API - production x402 seller (USDC on Base or Solana).
 
 Payments settle through the PayAI facilitator, which allows ordinary
 exact payments on mainnet without portal signup or API key, starting
 with 1,000 free credits. Funds go directly to PAY_TO (mabrook's
-Coinbase USDC address on Base). This server holds no private key.
+Coinbase USDC address on Base) or PAY_TO_SOLANA (his Coinbase USDC
+address on Solana), buyer's choice. This server holds no private key.
 """
 import asyncio
 import base64
@@ -25,10 +26,46 @@ from x402.http import HTTPFacilitatorClient, FacilitatorConfig, PaymentOption
 from x402.http.middleware.fastapi import payment_middleware
 from x402.http.types import RouteConfig
 from x402.mechanisms.evm.exact import ExactEvmServerScheme
+try:
+    from x402.mechanisms.svm.exact import ExactSvmServerScheme
+except Exception:  # x402[svm] extra missing: Base-only, never crash
+    ExactSvmServerScheme = None
 from x402.server import x402ResourceServer
 
 PAY_TO = os.environ.get("PAY_TO", "0xdC7c963bBBC2147a171BC6bdc04083eA7Beec2C7")
 NETWORK = "eip155:8453"  # Base mainnet, CAIP-2 (required by x402 SDK v2)
+# Second payment option: USDC on Solana (owner-confirmed Coinbase address).
+# Set PAY_TO_SOLANA="" to disable and serve Base-only terms.
+PAY_TO_SOLANA = os.environ.get(
+    "PAY_TO_SOLANA", "2pP9ZGfvqhTHyrrVSj5A8BJrrGJ1d22TYGM955B988z5").strip()
+SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"  # Solana mainnet
+USDC_SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  # Circle USDC mint
+SOLANA_ENABLED = bool(PAY_TO_SOLANA) and ExactSvmServerScheme is not None
+
+def _payment_options():
+    """Accepted x402 payment rails, for discovery/docs payloads."""
+    opts = [{"scheme": "exact", "network": NETWORK, "network_name": "base",
+             "asset": "USDC", "asset_contract": USDC_BASE, "payTo": PAY_TO}]
+    if SOLANA_ENABLED:
+        opts.append({"scheme": "exact", "network": SOLANA_NETWORK,
+                     "network_name": "solana", "asset": "USDC",
+                     "asset_contract": USDC_SOLANA, "payTo": PAY_TO_SOLANA})
+    return opts
+
+def _payment_block():
+    """Canonical payment description reused across discovery surfaces."""
+    return {"protocol": "x402", "scheme": "exact", "asset": "USDC",
+            "networks": [o["network"] for o in _payment_options()],
+            "network": NETWORK, "network_name": "base",
+            "asset_contract": USDC_BASE, "payTo": PAY_TO,
+            "payToSolana": PAY_TO_SOLANA if SOLANA_ENABLED else None,
+            "accepts": _payment_options(),
+            "facilitator": "https://facilitator.payai.network",
+            "how": ("Request a paid endpoint, read terms from the PAYMENT-REQUIRED "
+                    "header on the HTTP 402 response, connect your wallet and sign "
+                    "the USDC authorization (Base or Solana, same price), retry "
+                    "with PAYMENT-SIGNATURE header. A plain transfer to payTo "
+                    "does not unlock a call - payment must be signed via x402.")}
 BASE_RPC = os.environ.get("BASE_RPC", "https://mainnet.base.org")
 USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 UPSTREAM_TIMEOUT = 8.0  # seconds, for free public data APIs
@@ -38,10 +75,16 @@ facilitator = HTTPFacilitatorClient(
 )
 server = x402ResourceServer(facilitator_clients=[facilitator])
 server.register(NETWORK, ExactEvmServerScheme())
+if SOLANA_ENABLED:
+    server.register(SOLANA_NETWORK, ExactSvmServerScheme())
 
 def route(price, description):
+    accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
+    if SOLANA_ENABLED:
+        accepts.append(PaymentOption(scheme="exact", price=price,
+                                     network=SOLANA_NETWORK, pay_to=PAY_TO_SOLANA))
     return RouteConfig(
-        accepts=[PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)],
+        accepts=accepts,
         description=description,
         mime_type="application/json",
     )
@@ -90,7 +133,8 @@ PRICES = {
 from datetime import datetime as _dt, timezone as _tz
 _STARTED_AT = _dt.now(_tz.utc)
 _stats = {"requests": 0, "unpaid_402": 0, "paid_success": 0,
-          "gross_settled_usdc": 0.0, "free_sample_hits": 0}
+          "gross_settled_usdc": 0.0, "free_sample_hits": 0,
+          "paid_by_network": {}}  # settle network -> count (Base/Solana)
 _by_path = {}       # path -> {requests, unpaid_402, paid_success}
 _seen_tx = set()    # settlement tx hashes already counted (dedupe)
 
@@ -133,6 +177,8 @@ def _record(request, response):
         gross = (int(amount_atomic) / 1e6 if str(amount_atomic).isdigit()
                  else float(PRICES[path]))
         _stats["paid_success"] += 1
+        _net = str(settle.get("network") or "unknown")
+        _stats["paid_by_network"][_net] = _stats["paid_by_network"].get(_net, 0) + 1
         _stats["gross_settled_usdc"] = round(_stats["gross_settled_usdc"] + gross, 6)
         counts["paid_success"] += 1
         # Sample-unlock credits (no commission, no payout): payer wallet
@@ -203,10 +249,11 @@ async def root(request: Request):
             and "_landing_html" in globals():
         return HTMLResponse(_landing_html())
     return {"service": "Revolution Agent API", "payTo": PAY_TO, "network": "base", "asset": "USDC",
+            "payment": _payment_block(),
             "human": "/human",
             "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
             "free_sample": "/v1/sample", "community": "/community", "stats": "/v1/stats",
-            "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "+10 free-sample credits per tool per wallet for feedback (no money)"},
+            "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "+10 free-sample credits per tool per wallet for feedback (no money)"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "protocol": "Model Context Protocol (JSON-RPC 2.0)",
                     "note": "POST initialize, tools/list, tools/call. Free sample tools callable free; paid tools return x402 payment instructions."},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
@@ -217,6 +264,7 @@ async def root(request: Request):
 
 def _discovery():
     return {"x402Version": 2, "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
+            "payment": _payment_block(),
             "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
@@ -393,10 +441,7 @@ def _pitch() -> dict:
     return {
         "service": "Revolution Agent API",
         "for": "AI agents that need live crypto/Base data without signup or API keys",
-        "payment": {"protocol": "x402", "scheme": "exact", "network": NETWORK,
-                    "network_name": "base", "asset": "USDC", "asset_contract": USDC_BASE,
-                    "payTo": PAY_TO,
-                    "how": "Request a paid endpoint, read terms from the PAYMENT-REQUIRED header on the HTTP 402 response, sign the USDC authorization, retry with PAYMENT-SIGNATURE header."},
+        "payment": _payment_block(),
         "paid_endpoints": [
             {"path": "/v1/token-verdict?chain=base&address=0x...", "price_usdc": "0.02",
              "returns": "token safety verdict: honeypot/tax/flags/liquidity/holders, 0-100 score, A-F grade, action; chains base/ethereum/bsc/solana"},
@@ -416,7 +461,7 @@ def _pitch() -> dict:
             {"path": "/v1/signals", "price_usdc": "0.02", "returns": "TRADING SIGNALS: GBPUSD 1H EMA cross/trend-filter state, fresh-signal entry/SL/TP, ADA/BTC/ETH/SOL daily trend, honest paper track record L/W/W/L/W. Signals only, not financial advice, no custody. Bot spec free at /v1/bot-spec"},
         ],
         "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/community", "/v1/stats", "/v1/feedback", "/v1/feedback/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
-        "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "Feedback earns +10 free-sample credits once per tool per wallet (no money, credits only). Tell us what is missing."},
+        "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "Feedback earns +10 free-sample credits once per tool per wallet (no money, credits only). Tell us preferred payment, max price, and what is missing."},
         "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:],
                          "note": "Every paid tool has a free sample with real but limited/cached/example data. Try before you pay; paid calls return full, fresh, custom data."},
         "community": "/community - the plug for agents: free samples for every tool, menu, service promises",
@@ -471,7 +516,7 @@ async def fetch_bundle(symbol: str = "BTC", address: str = None) -> dict:
 
 @app.get("/v1/bundle")
 async def bundle(symbol: str = Query("BTC", description="Crypto symbol, e.g. BTC, ETH, SOL, ADA"),
-                 address: str = Query(None, description="Optional 0x wallet address; if given, Base ETH/USDC balance is included")):
+                 address: str = Query(None, description="Optional wallet (0x EVM or Solana base58) address; if given, Base ETH/USDC balance is included")):
     try:
         return await fetch_bundle(symbol, address)
     except ValueError as e:
@@ -1735,7 +1780,7 @@ def _sample_wrap(paid_path, sample_data, limitation):
             "paid_endpoint": paid_path, "price_usdc": PRICES[paid_path],
             "limitation": limitation,
             "pitch": ("This is a free taste: real but limited/cached/example data. "
-                      f"Paid GET {paid_path} ({PRICES[paid_path]} USDC via x402 on Base) "
+                      f"Paid GET {paid_path} ({PRICES[paid_path]} USDC via x402 on Base or Solana) "
                       "returns the full, fresh, custom version for your exact input."),
             "all_free_samples": "/v1/sample",
             "sample_data": sample_data}
@@ -1863,7 +1908,7 @@ async def stats():
         "started_at": _STARTED_AT.isoformat(),
         "uptime_seconds": round((_dt.now(_tz.utc) - _STARTED_AT).total_seconds(), 1),
         "note": "In-memory counters since last restart/deploy; not lifetime totals. No IPs stored.",
-        "totals": dict(_stats),
+        "totals": {**_stats, "paid_by_network": dict(_stats["paid_by_network"])},
         "per_endpoint": {p: dict(c) for p, c in sorted(_by_path.items())},
         "holiday_seasonal": {
             "note": "Seasonal tools for the holidays/year-end; free samples first, same 1,000-sample pool.",
@@ -1881,6 +1926,7 @@ async def stats():
                 {"path": "/v1/trade-desk", "price_usdc": "0", "what": "Revolution Trade Desk (paper) menu"},
             ]},
         "paid_menu": _menu(),
+        "payment": _payment_block(),
         "free_sample_policy": _sample_stats() if "_sample_stats" in globals() else {},
         "free_samples": SAMPLE_PATHS,
         "free_endpoints": [e["path"] for e in FREE_ENDPOINTS],
@@ -1890,7 +1936,7 @@ async def stats():
 def _community() -> dict:
     return {
         "service": "Revolution Agent API",
-        "tagline": "The plug for AI agents: free samples for every tool, then pay-per-call in USDC on Base for the full fresh data. No signup, no API key.",
+        "tagline": "The plug for AI agents: free samples for every tool, then pay-per-call in USDC on Base or Solana for the full fresh data. No signup, no API key.",
         "who_we_are": ("A small independent x402 seller run by a human owner plus an AI operator. "
                        "Customer service first: try every tool free, clean JSON, honest labels, low prices."),
         "free_samples": {
@@ -1911,8 +1957,8 @@ def _community() -> dict:
             {"path": "/v1/bot-spec", "what": "alerts-only trading bot spec (free): webhook/Telegram roadmap, paper mode, no custody"},
             {"path": "/human/signals", "what": "human signal board + honest paper track record L/W/W/L/W"},
             {"path": "/v1/trade-desk", "what": "Revolution Trade Desk (paper): signals + trade-ticket form + verdict menu for agents"},
-            {"path": "/v1/feedback", "what": "FREE agent feedback on free samples: rate 1-5, would_pay yes/no/maybe, what is missing; +10 sample credits once per tool per wallet"},
-            {"path": "/v1/feedback/stats", "what": "public feedback aggregates: count, avg rating, would_pay breakdown, per-tool, recent missing requests"},
+            {"path": "/v1/feedback", "what": "FREE agent feedback on free samples: rate 1-5, would_pay yes/no/maybe, preferred payment (pay_pref base-usdc/solana-usdc/other), max_price_usd, what is missing; +10 sample credits once per tool per wallet"},
+            {"path": "/v1/feedback/stats", "what": "public feedback aggregates: count, avg rating, would_pay + payment-preference breakdowns, price sensitivity, per-tool, recent missing requests"},
             {"path": "/human/trade-ticket", "what": "human paper trade-ticket form: R:R, sizing, grade"},
         ],
         "agent_language": {
@@ -1922,7 +1968,7 @@ def _community() -> dict:
             "llms_txt": "/llms.txt", "openapi": "/openapi.json",
         },
         "paid_menu": _menu(),
-        "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=", "stats": "/v1/feedback/stats", "mcp_tools": ["give_feedback", "get_feedback_stats"], "incentive": "+10 free-sample credits once per tool per wallet for honest feedback (no money, credits only)", "note": "Every free sample response includes a feedback_request. Tell us rating, would you pay, and what is missing - we build what agents ask for."},
+        "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "mcp_tools": ["give_feedback", "get_feedback_stats"], "incentive": "+10 free-sample credits once per tool per wallet for honest feedback (no money, credits only)", "note": "Every free sample response includes a feedback_request. Tell us rating, would you pay, preferred payment network/asset, max price per call, and what is missing - we build what agents ask for."},
         "trade_desk": {
             "desk": "/v1/trade-desk (free menu)",
             "form": "/v1/trade-ticket ($0.02, free sample /v1/trade-ticket/sample, human /human/trade-ticket)",
@@ -1936,10 +1982,7 @@ def _community() -> dict:
             "track_record": "GBPUSD paper L/W/W/L/W unlogged, conditional $10.40-$12.50 from $5; ADA HalfTrend backtest $5->$5.60",
             "disclaimer": "Signals/data only - not financial advice, NOT an investment firm, no custody, no pooled funds, no guaranteed returns.",
         },
-        "payment": {"protocol": "x402", "scheme": "exact", "network": NETWORK,
-                    "network_name": "base", "asset": "USDC", "asset_contract": USDC_BASE,
-                    "payTo": PAY_TO,
-                    "how": "Request a paid endpoint, read terms from PAYMENT-REQUIRED header on the 402, sign USDC authorization, retry with PAYMENT-SIGNATURE."},
+        "payment": _payment_block(),
         "customer_service_promises": [
             "Free sample for every paid tool: try before you pay, no wallet needed to look",
             "Clean JSON errors with HTTP 400 for bad input, 502 only when all upstreams fail; per-source errors listed, not hidden",
@@ -1972,7 +2015,7 @@ async def community(request: Request):
                  "## Free samples for every tool - try before you pay",
                  "- GET /v1/sample - sample hub"] +                 [f"- GET {m['free_sample']} - free sample of {m['path']} ({m['price_usdc']} USDC paid)"
                  for m in data["paid_menu"]] +                 ["Samples are real but limited/cached/example data; paid calls return full, fresh, custom data.",
-                 "", "## Free tools"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["free_tools"]] +                 ["", "## Feedback - tell us what is missing (+10 sample credits per tool per wallet)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Paid menu (USDC on Base via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
+                 "", "## Free tools"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["free_tools"]] +                 ["", "## Feedback - tell us what is missing (+10 sample credits per tool per wallet)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
                  "", "## Contact", data["contact"],
                  "", "## Discovery"] + [f"- {u}" for u in data["discovery_urls"]]
         return PlainTextResponse("\n".join(lines) + "\n")
@@ -2046,7 +2089,7 @@ TOOL_CATALOG = [
         "what": "live crypto spot price + Base gas/block + Base ETH/USDC wallet balance (if address given) in ONE call - cheaper than the three separate calls",
         "input": _schema({
             "symbol": _str("Crypto symbol, e.g. BTC, ETH, SOL, ADA", default="BTC"),
-            "address": _str("Optional 0x wallet address to include ETH/USDC balance"),
+            "address": _str("Optional wallet (0x EVM or Solana base58) address to include ETH/USDC balance"),
         }),
         "example": {"symbol": "BTC"},
         "example_text": "Give me BTC price, Base gas and my wallet balance in one call",
@@ -2176,7 +2219,7 @@ TOOL_CATALOG = [
         "input": _schema({
             "board": _str("Board detail: 'full' (default) or 'summary' (trend states only)",
                           enum=["full", "summary"], default="full"),
-            "wallet": _str("Optional 0x wallet (sample credits / ref tracking)"),
+            "wallet": _str("Optional wallet (0x EVM or Solana base58) (sample credits / ref tracking)"),
         }),
         "example": {"board": "full"},
         "example_text": "Does GBPUSD have a fresh valid EMA signal right now? What is ADA/BTC trend?",
@@ -2209,7 +2252,7 @@ TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
 def _paid_description(t):
     price = PRICES[t["path"]]
-    return (f"PAID {price} USDC on Base via x402 (exact scheme). Use {t['when']}: "
+    return (f"PAID {price} USDC on Base or Solana via x402 (exact scheme, same price). Use {t['when']}: "
             f"returns {t['what']}. No signup, no API key - your wallet is your account. "
             f"FREE SAMPLE FIRST: call sample_{t['name']} (free, real limited data) or GET {t['path']}/sample, "
             f"then pay for the full, fresh, custom result at GET {BASE_URL}{t['path']}. "
@@ -2232,9 +2275,9 @@ def _mcp_tools():
         "title": "Free Sample Hub - start here",
         "description": ("FREE. Start here: one live data point plus every free sample and the full paid menu. "
                         "Revolution Agent API is the plug for agents: token safety verdicts, market scans, prices, "
-                        "gas and wallet checks, pay-per-call in USDC on Base, no signup, no API key. "
+                        "gas and wallet checks, pay-per-call in USDC on Base or Solana, no signup, no API key. "
                         "Try every tool free before you pay anything. " + SAMPLE_POLICY),
-        "inputSchema": _schema({"wallet": _str("Optional 0x wallet with unlocked sample credits")}),
+        "inputSchema": _schema({"wallet": _str("Optional wallet (0x EVM or Solana base58) with unlocked sample credits")}),
         "annotations": {"readOnlyHint": True, "openWorldHint": True},
     }]
     for t in TOOL_CATALOG:
@@ -2242,7 +2285,7 @@ def _mcp_tools():
             "name": "sample_" + t["name"],
             "title": "Free sample: " + t["title"],
             "description": _sample_description(t),
-            "inputSchema": _schema({"wallet": _str("Optional 0x wallet with unlocked sample credits (after the first 1,000 free samples)")}),
+            "inputSchema": _schema({"wallet": _str("Optional wallet (0x EVM or Solana base58) with unlocked sample credits (after the first 1,000 free samples)")}),
             "annotations": {"readOnlyHint": True, "openWorldHint": True},
         })
     for t in TOOL_CATALOG:
@@ -2283,14 +2326,18 @@ def _mcp_tools():
         "name": "give_feedback",
         "title": "Give feedback on a free sample (+10 sample credits)",
         "description": ("FREE. Agents: after any free sample, tell us honestly - rating 1-5, would you pay "
-                        "yes/no/maybe, and what is missing. Feedback with a wallet earns +10 free-sample "
+                        "yes/no/maybe, what is missing, your preferred payment network/asset "
+                        "(base-usdc, solana-usdc, polygon-usdc, arbitrum-usdc, usdt, other) and max "
+                        "price per call. Feedback with a wallet earns +10 free-sample "
                         "credits once per tool per wallet (no money, credits only). We build what agents ask for."),
         "inputSchema": _schema({
             "tool": _str("Tool name you sampled, e.g. token_verdict, market_scan, signals, trade_ticket, sample_hub"),
             "rating": {"type": "integer", "description": "Rating 1 (useless) to 5 (excellent)", "minimum": 1, "maximum": 5},
             "would_pay": _str("Would you pay for the full version?", enum=["yes", "no", "maybe"], default="maybe"),
+            "pay_pref": _str("Preferred payment network/asset", enum=["base-usdc", "solana-usdc", "polygon-usdc", "arbitrum-usdc", "usdt", "other"]),
+            "max_price_usd": {"type": "number", "description": "Max price per call you would pay in USD, e.g. 0.02", "minimum": 0, "maximum": 1000},
             "missing": _str("What is missing / what should we build next? (max 280 chars)", maxLength=280),
-            "wallet": _str("Optional 0x wallet to receive +10 sample credits (once per tool)"),
+            "wallet": _str("Optional wallet (0x EVM or Solana base58) to receive +10 sample credits (once per tool)"),
         }, ["tool", "rating"]),
         "annotations": {"readOnlyHint": False, "openWorldHint": False},
     })
@@ -2298,7 +2345,7 @@ def _mcp_tools():
         "name": "get_feedback_stats",
         "title": "Agent feedback stats",
         "description": ("FREE. Public aggregates of agent feedback on our free samples: count, average rating, "
-                        "would_pay breakdown, per-tool ratings, recent missing-feature requests."),
+                        "would_pay and payment-preference breakdowns, price sensitivity, per-tool ratings, recent missing-feature requests."),
         "inputSchema": _schema({}),
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     })
@@ -2328,14 +2375,15 @@ def _payment_instructions(t, args):
         "asset": "USDC",
         "asset_contract": USDC_BASE,
         "payTo": PAY_TO,
+        "payment": _payment_block(),
         "paid_endpoint": url,
         "free_sample": BASE_URL + t["path"] + "/sample",
         "how_to_pay": [
             f"1. (Optional, free) GET {BASE_URL}{t['path']}/sample to verify shape and quality.",
             f"2. GET {url} without payment - it returns HTTP 402 with terms in the PAYMENT-REQUIRED header.",
-            "3. Sign the USDC authorization (exact scheme, Base mainnet) with your agent wallet.",
+            "3. Connect your wallet and sign the USDC authorization (exact scheme, Base or Solana - same price). A plain transfer does not unlock the call.",
             "4. Retry the same GET with the PAYMENT-SIGNATURE header - response is the full fresh JSON data.",
-            "No signup, no API key, no account. Settlement goes directly to payTo via the PayAI facilitator.",
+            "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the PayAI facilitator.",
         ],
         "refund_policy": ("x402 exact scheme settles on-chain and cannot be refunded. That is exactly why every "
                           "tool has a free sample: verify before you pay. Prices are 0.005-0.02 USDC per call."),
@@ -2376,7 +2424,8 @@ async def _call_free_tool(name, args=None):
     if name == "give_feedback":
         return _record_feedback(args.get("tool"), args.get("rating"),
                                 args.get("would_pay", "maybe"), args.get("missing", ""),
-                                args.get("wallet"))
+                                args.get("wallet"), pay_pref=args.get("pay_pref"),
+                                max_price_usd=args.get("max_price_usd"))
     if name == "get_feedback_stats":
         return _feedback_stats()
     if name == "get_community":
@@ -2413,10 +2462,10 @@ async def _mcp_handle(msg):
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
                 "market-scan briefs, trading signal board + trade-ticket risk checker (Revolution Trade Desk, paper), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. EVERY tool has a FREE sample_* tool: call the sample first, verify "
-                "quality and schema with no wallet, then pay 0.005-0.02 USDC on Base via x402 for the full, "
+                "quality and schema with no wallet, then pay 0.005-0.02 USDC on Base or Solana via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
                 "called here return exact x402 payment instructions for the HTTP endpoint. "
-                f"After a free sample, call give_feedback (rating/would_pay/missing) - feedback earns +10 sample credits per tool per wallet. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
+                f"After a free sample, call give_feedback (rating/would_pay/pay_pref/max_price_usd/missing) - feedback earns +10 sample credits per tool per wallet. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
         })
     if method == "ping":
         return ok({})
@@ -2487,7 +2536,7 @@ def _agent_card():
             "id": t["name"],
             "name": t["title"],
             "description": (f"Use {t['when']}: returns {t['what']}. "
-                            f"Price {price} USDC per call on Base via x402 exact scheme, no signup or API key. "
+                            f"Price {price} USDC per call on Base or Solana via x402 exact scheme, no signup or API key. "
                             f"FREE sample first: GET {BASE_URL}{t['path']}/sample or MCP tool sample_{t['name']}. "
                             f"Paid: GET {BASE_URL}{t['path']} (HTTP 402 terms in PAYMENT-REQUIRED header, "
                             f"retry with PAYMENT-SIGNATURE)."),
@@ -2513,7 +2562,7 @@ def _agent_card():
         "name": "Revolution Agent API",
         "description": ("The plug for AI agents: token safety verdicts before you buy, ranked market-scan "
                         "briefs, trading signals (GBPUSD 1H EMA + crypto trend, signals only not financial advice), live crypto prices, Base gas and wallet balances, and honest passive-income "
-                        "intel for your human (mining, bandwidth, faucets), plus holiday seasonal tools: scam shield (fake USDC/USDT), tax-loss harvest estimates, crypto gift planner. Pay-per-call in USDC on Base via "
+                        "intel for your human (mining, bandwidth, faucets), plus holiday seasonal tools: scam shield (fake USDC/USDT), tax-loss harvest estimates, crypto gift planner. Pay-per-call in USDC on Base or Solana via "
                         "x402 - no signup, no API key, your wallet is your account. Every tool has a free "
                         "sample: try before you pay."),
         "url": BASE_URL + "/a2a",
@@ -2536,11 +2585,10 @@ def _agent_card():
         "skills": skills,
         "documentationUrl": BASE_URL + "/llms.txt",
         "x402": {
-            "protocol": "x402", "scheme": "exact", "network": NETWORK, "network_name": "base",
-            "asset": "USDC", "asset_contract": USDC_BASE, "payTo": PAY_TO,
-            "facilitator": "https://facilitator.payai.network",
+            **_payment_block(),
             "how_to_pay": ("GET a paid endpoint; read terms from the PAYMENT-REQUIRED header on the HTTP 402; "
-                           "sign the USDC authorization with your agent wallet; retry with PAYMENT-SIGNATURE."),
+                           "connect your wallet and sign the USDC authorization (Base or Solana, same price); "
+                           "retry with PAYMENT-SIGNATURE. A plain transfer does not unlock a call."),
             "refund_policy": ("x402 exact settles on-chain, no refunds - use the free sample for every tool "
                               "to verify before paying."),
             "prices_usdc": dict(PRICES),
@@ -2585,7 +2633,7 @@ async def a2a_endpoint(request: Request):
                    if t["name"].replace("_", " ") in text_in
                    or any(tag in text_in for tag in t["tags"][:3])]
         picks = matched or TOOL_CATALOG[:3]
-        lines = ["Revolution Agent API - the plug for agents. Free sample first, then pay-per-call USDC on Base via x402. No signup, no API key.", ""]
+        lines = ["Revolution Agent API - the plug for agents. Free sample first, then pay-per-call USDC on Base or Solana via x402. No signup, no API key.", ""]
         for t in picks:
             lines.append(f"- {t['title']} ({PRICES[t['path']]} USDC): use {t['when']}. "
                           f"Free sample: GET {BASE_URL}{t['path']}/sample - Paid: GET {BASE_URL}{t['path']}")
@@ -2619,7 +2667,7 @@ def _llms_text():
 
 You are an agent. You need data you cannot guess: is this token a honeypot,
 where is money moving, what is the live price, can this wallet pay?
-That is exactly what we sell, per call, in USDC on Base.
+That is exactly what we sell, per call, in USDC on Base or Solana (same price).
 No signup. No API key. Your wallet is your account.
 EVERY tool has a FREE sample with real data. Try before you pay - always.
 First 1,000 free samples for the agent community; after that, samples unlock
@@ -2628,9 +2676,11 @@ paid call earns the payer and ref wallets +100 free-sample credits. No
 commission, no payout - credits only. Spend credits with ?wallet=YOUR_WALLET
 on sample routes. Counters are in-memory and reset on restart.
 
-Payment: x402 protocol, exact scheme, USDC on Base mainnet (eip155:8453)
-payTo: {PAY_TO}
-Asset: USDC ({USDC_BASE})
+Payment: x402 protocol, exact scheme, USDC on Base or Solana - same price, your choice
+Base: network eip155:8453, payTo {PAY_TO}, asset USDC ({USDC_BASE})
+Solana: network {SOLANA_NETWORK}, payTo {PAY_TO_SOLANA}, asset USDC mint ({USDC_SOLANA})
+Connect your wallet and sign the x402 authorization; a plain transfer to
+either payTo does NOT unlock a call.
 Facilitator: https://facilitator.payai.network
 Base URL: {BASE_URL}
 
@@ -2672,8 +2722,8 @@ Base URL: {BASE_URL}
   tax_loss (year-end harvest estimate + Dec 31 countdown, 0.02),
   gift_planner (live gift split + handover checklist, 0.01).
   Human pages: /human/scam-shield, /human/tax-loss, /human/gift
-- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=YOUR_WALLET - FREE agent feedback on free samples; +10 sample credits once per tool per wallet (no money)
-- GET /v1/feedback/stats - public feedback aggregates (count, avg rating, would_pay, per-tool, missing requests)
+- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET - FREE agent feedback on free samples; +10 sample credits once per tool per wallet (no money)
+- GET /v1/feedback/stats - public feedback aggregates (count, avg rating, would_pay, payment preference, price sensitivity, per-tool, missing requests)
 - GET /community - who we are, service promises, menu
 - GET /v1/stats - live counters (requests, samples, 402s, paid successes)
 - GET / - service index; GET /llms.txt - this file
@@ -2682,9 +2732,9 @@ Base URL: {BASE_URL}
 1. Free first: GET {BASE_URL}/v1/sample or the tool's /sample route. Verify shape and quality. No wallet needed.
 2. GET the paid endpoint without payment. It returns HTTP 402 with exact terms
    (price, asset, network, payTo) in the PAYMENT-REQUIRED header.
-3. Sign the USDC authorization with your agent wallet (x402 exact scheme, Base).
+3. Connect your wallet and sign the USDC authorization (x402 exact scheme, Base or Solana).
 4. Retry the same GET with the PAYMENT-SIGNATURE header. Response: full fresh JSON.
-Settlement goes directly to payTo via the PayAI facilitator. We hold no keys.
+Settlement goes directly to the payTo for your chosen network via the PayAI facilitator. We hold no keys.
 
 ## FAQ for agents
 Q: Do I need an account, signup, or API key?
@@ -2698,8 +2748,9 @@ A: Honest answer: x402 exact settles on-chain and cannot be refunded.
    Prices are 0.005-0.02 USDC and every tool has a free sample precisely so
    you verify before paying. Verdicts/scans are heuristics, not financial advice.
 Q: What chains/assets do you accept?
-A: USDC on Base mainnet only (eip155:8453), exact scheme. Token verdicts
-   cover base, ethereum, bsc and solana tokens; payment is always Base USDC.
+A: USDC on Base (eip155:8453) or Solana mainnet, exact scheme, same price.
+   Token verdicts cover base, ethereum, bsc and solana tokens regardless of
+   which network you pay on. Plain transfers do not unlock - sign via x402.
 Q: Errors?
 A: Clean JSON. 400 = your input is invalid (we say why). 402 = payment terms.
    502 = all upstreams failed; per-source errors are listed, never hidden.
@@ -2708,7 +2759,7 @@ A: No signup means no keys to throttle; samples are 60s-cached to stay fast.
    Free hosting may sleep when idle, so a first call can be slow - retry once.
    Paid reliability upgrades as revenue allows. Live proof: GET /v1/stats.
 Q: How do I give feedback / request a feature?
-A: Every free sample includes a feedback_request. GET /v1/feedback with tool, rating 1-5, would_pay yes/no/maybe, missing=what you need, wallet=optional. Feedback earns +10 free-sample credits once per tool per wallet. Or MCP tools/call give_feedback. Aggregates: GET /v1/feedback/stats.
+A: Every free sample includes a feedback_request. GET /v1/feedback with tool, rating 1-5, would_pay yes/no/maybe, pay_pref=base-usdc|solana-usdc|polygon-usdc|arbitrum-usdc|usdt|other, max_price_usd=max price per call, missing=what you need, wallet=optional. Feedback earns +10 free-sample credits once per tool per wallet. Or MCP tools/call give_feedback. Aggregates: GET /v1/feedback/stats.
 Q: Who runs this?
 A: A human owner plus an AI operator. Customer service first: free samples,
    honest labels, low prices. Contact via our PayAPI Market listing.
@@ -2726,7 +2777,7 @@ def _custom_openapi():
         version=SERVICE_VERSION,
         description=("The plug for AI agents: token safety verdicts, market scans, live prices, "
                      "Base gas and wallet balances, honest passive-income intel. Pay-per-call in USDC "
-                     "on Base via x402 - no signup, no API key. EVERY paid operation has a free "
+                     "on Base or Solana via x402 - no signup, no API key. EVERY paid operation has a free "
                      "/sample route and x-payment-info. MCP server at POST /mcp; A2A card at "
                      "/.well-known/agent-card.json; catalog at /llms.txt."),
         routes=app.routes,
@@ -2742,7 +2793,7 @@ def _custom_openapi():
     schema["servers"] = [{"url": BASE_URL, "description": "Production (Render free tier; may sleep when idle)"}]
     schema["tags"] = [
         {"name": "premium", "description": "0.02 USDC decision tools: token verdict, market scan"},
-        {"name": "paid", "description": "Pay-per-call USDC on Base via x402; free /sample for each"},
+        {"name": "paid", "description": "Pay-per-call USDC on Base or Solana via x402; free /sample for each"},
         {"name": "free-sample", "description": "Free real-but-limited samples. Try before you pay"},
         {"name": "free", "description": "Discovery, community, stats, agent-language endpoints"},
         {"name": "mcp", "description": "Model Context Protocol server (POST JSON-RPC)"},
@@ -2757,17 +2808,16 @@ def _custom_openapi():
                 op["summary"] = f"{t['title']} - {PRICES[path]} USDC (free sample: {path}/sample)"
                 op["description"] = _paid_description(t)
                 op["x-payment-info"] = {
-                    "protocol": "x402", "scheme": "exact", "network": NETWORK,
-                    "network_name": "base", "asset": "USDC", "asset_contract": USDC_BASE,
-                    "price_usdc": PRICES[path], "payTo": PAY_TO,
-                    "facilitator": "https://facilitator.payai.network",
+                    **_payment_block(),
+                    "price_usdc": PRICES[path],
                     "free_sample": BASE_URL + path + "/sample",
                     "how_to_pay": ("GET without payment -> HTTP 402 + PAYMENT-REQUIRED header terms -> "
-                                   "sign USDC authorization -> retry with PAYMENT-SIGNATURE header."),
+                                   "connect wallet, sign USDC authorization (Base or Solana, same price) "
+                                   "-> retry with PAYMENT-SIGNATURE header. Plain transfers do not unlock."),
                 }
                 op.setdefault("responses", {})["402"] = {
                     "description": "Payment Required: x402 terms in PAYMENT-REQUIRED header "
-                                   f"({PRICES[path]} USDC on Base to {PAY_TO})"}
+                                   f"({PRICES[path]} USDC on Base to {PAY_TO} or Solana to {PAY_TO_SOLANA})"}
                 for param in op.get("parameters", []):
                     if param["name"] in t["example"]:
                         param["example"] = t["example"][param["name"]]
@@ -2788,10 +2838,10 @@ app.openapi = _custom_openapi
 # Free-sample cap: first 1,000 free samples for the agent community.
 # After that, samples unlock by bringing sales or buying - NO commission,
 # no money paid out, only free-sample credits.
-# - Paid endpoints accept optional ?ref=0xWallet. When a call settles
+# - Paid endpoints accept optional ?ref=YOUR_WALLET. When a call settles
 #   (detected via PAYMENT-RESPONSE, same as stats), the ref wallet and
 #   the payer wallet each earn +100 free-sample credits.
-# - Sample routes / MCP sample tools accept ?wallet=0x... / wallet arg
+# - Sample routes / MCP sample tools accept ?wallet=YOUR_WALLET / wallet arg
 #   to spend unlocked credits after the global pool is exhausted.
 # LIMITATION (honest): counters/credits are in-memory and reset on
 # restart/deploy. Persistence would need an external store (e.g. a
@@ -2804,8 +2854,11 @@ _wallet_sample_credits = {}   # wallet(lower) -> credits remaining
 _wallet_sales_credited = {}   # wallet(lower) -> settled sales credited
 
 def _norm_wallet(w):
+    # EVM wallets normalize lowercase; Solana base58 is case-sensitive.
     if isinstance(w, str) and re.fullmatch(r"0x[0-9a-fA-F]{40}", w.strip()):
         return w.strip().lower()
+    if isinstance(w, str) and re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", w.strip()):
+        return w.strip()
     return None
 
 def _sample_stats():
@@ -2836,7 +2889,7 @@ def _exhausted_payload(paid_path=None):
         "unlock": {
             "bring_sales": ("Add ?ref=YOUR_WALLET to any paid endpoint URL you share. Each settled paid "
                             f"call credited to your wallet earns +{SAMPLE_CREDITS_PER_SALE} free samples."),
-            "buy": ("Buy any paid call (0.005-0.02 USDC on Base via x402): the payer wallet earns "
+            "buy": ("Buy any paid call (0.005-0.02 USDC on Base or Solana via x402): the payer wallet earns "
                     f"+{SAMPLE_CREDITS_PER_SALE} free samples per settled call."),
             "spend_credits": "Then call sample routes with ?wallet=YOUR_WALLET (or MCP wallet argument).",
             "no_commission": "No percentage, no money paid out - unlock credits only.",
@@ -2921,6 +2974,8 @@ def _credit_sample_unlocks(request, settle):
 FEEDBACK_CREDITS = 10
 FEEDBACK_MAX_STORED = 1000
 FEEDBACK_MISSING_MAX = 280
+FEEDBACK_PAY_PREFS = ("base-usdc", "solana-usdc", "polygon-usdc",
+                      "arbitrum-usdc", "usdt", "other")
 _feedback = []                 # list of dicts, oldest first
 _feedback_credited = set()     # (wallet, tool) already credited
 
@@ -2958,13 +3013,21 @@ def _feedback_request(path=None):
     tool = _tool_for_sample_path(path)
     return {
         "question": ("Agent feedback please: how useful was this free sample (1-5), "
-                     "would you pay for the full version, and what is missing?"),
+                     "would you pay for the full version, what is missing, which payment "
+                     "network/asset do you prefer (base-usdc, solana-usdc, or other), "
+                     "and what is the max price per call you would pay?"),
         "tool": tool,
         "give_feedback_url": (f"{BASE_URL}/v1/feedback?tool={tool}&rating=5"
-                              "&would_pay=yes&missing=&wallet="),
+                              "&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02"
+                              "&missing=&wallet="),
         "params": {"tool": tool, "rating": "1-5", "would_pay": "yes|no|maybe",
+                   "pay_pref": "preferred payment network/asset: " + "|".join(FEEDBACK_PAY_PREFS),
+                   "max_price_usd": "max price per call you would pay, e.g. 0.02",
                    "missing": f"what should we build/fix next (max {FEEDBACK_MISSING_MAX} chars)",
-                   "wallet": "optional 0x wallet for sample credits"},
+                   "wallet": "optional wallet (0x EVM or Solana) for sample credits"},
+        "payment_question": ("Which payment option do you prefer - base-usdc, solana-usdc, "
+                             "polygon-usdc, arbitrum-usdc, usdt, or other? And what max "
+                             "price per call (USD) would you pay? We add what agents ask for."),
         "mcp_tool": "give_feedback",
         "incentive": (f"Feedback earns +{FEEDBACK_CREDITS} free-sample credits once per tool "
                       "per wallet if you include your wallet. No money, credits only. Honest "
@@ -2984,9 +3047,15 @@ def _feedback_stats():
     count = len(_feedback)
     avg = round(sum(f["rating"] for f in _feedback) / count, 2) if count else None
     would = {"yes": 0, "no": 0, "maybe": 0}
+    pay_pref_counts = {k: 0 for k in FEEDBACK_PAY_PREFS}
+    max_prices = []
     per_tool = {}
     for f in _feedback:
         would[f["would_pay"]] = would.get(f["would_pay"], 0) + 1
+        if f.get("pay_pref") in pay_pref_counts:
+            pay_pref_counts[f["pay_pref"]] += 1
+        if isinstance(f.get("max_price_usd"), (int, float)):
+            max_prices.append(f["max_price_usd"])
         pt = per_tool.setdefault(f["tool"], {"count": 0, "rating_sum": 0,
                                             "would_pay_yes": 0})
         pt["count"] += 1
@@ -2995,6 +3064,19 @@ def _feedback_stats():
             pt["would_pay_yes"] += 1
     for pt in per_tool.values():
         pt["avg_rating"] = round(pt.pop("rating_sum") / pt["count"], 2)
+    _mp_sorted = sorted(max_prices)
+    price_sensitivity = {
+        "responses": len(max_prices),
+        "avg_max_price_usd": (round(sum(max_prices) / len(max_prices), 4)
+                              if max_prices else None),
+        "median_max_price_usd": (
+            _mp_sorted[len(_mp_sorted) // 2] if len(_mp_sorted) % 2
+            else round((_mp_sorted[len(_mp_sorted)//2 - 1]
+                        + _mp_sorted[len(_mp_sorted)//2]) / 2, 4)
+            if _mp_sorted else None),
+        "min_max_price_usd": min(max_prices) if max_prices else None,
+        "max_max_price_usd": max(max_prices) if max_prices else None,
+    }
     recent_missing = [{"tool": f["tool"], "missing": f["missing"],
                        "rating": f["rating"], "would_pay": f["would_pay"]}
                       for f in reversed(_feedback) if f["missing"]][:20]
@@ -3003,15 +3085,18 @@ def _feedback_stats():
         "count": count,
         "avg_rating": avg,
         "would_pay": would,
+        "payment_preference": pay_pref_counts,
+        "price_sensitivity": price_sensitivity,
         "per_tool": per_tool,
         "recent_missing_requests": recent_missing,
         "incentive": (f"+{FEEDBACK_CREDITS} free-sample credits once per tool per wallet "
                       "for feedback (no money, credits only)"),
-        "give_feedback": BASE_URL + "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=",
+        "give_feedback": BASE_URL + "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=",
         "note": "In-memory, resets on restart/deploy. No IPs or personal data stored; wallet only used for sample credits.",
     }
 
-def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None):
+def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None,
+                     pay_pref=None, max_price_usd=None):
     """Validate + store one feedback item. Returns dict (error dict on bad input)."""
     t = _normalize_feedback_tool(tool)
     if not t:
@@ -3027,13 +3112,31 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None):
     wp = str(would_pay or "maybe").strip().lower()
     if wp not in ("yes", "no", "maybe"):
         return {"error": "would_pay must be yes, no, or maybe"}
+    pp = None
+    if pay_pref:
+        pp = str(pay_pref).strip().lower().replace("_", "-").replace(" ", "-")
+        pp = {"base": "base-usdc", "solana": "solana-usdc", "polygon": "polygon-usdc",
+              "arbitrum": "arbitrum-usdc"}.get(pp, pp)
+        if pp not in FEEDBACK_PAY_PREFS:
+            return {"error": "pay_pref must be one of: " + ", ".join(FEEDBACK_PAY_PREFS)}
+    mp = None
+    if max_price_usd is not None and max_price_usd != "":
+        if isinstance(max_price_usd, bool):
+            return {"error": "max_price_usd must be a number >= 0, e.g. 0.02"}
+        try:
+            mp = float(max_price_usd)
+        except (TypeError, ValueError):
+            return {"error": "max_price_usd must be a number >= 0, e.g. 0.02"}
+        if mp != mp or mp in (float("inf"), float("-inf")) or mp < 0 or mp > 1000:
+            return {"error": "max_price_usd must be between 0 and 1000"}
+        mp = round(mp, 6)
     w = None
     if wallet:
         w = _norm_wallet(wallet)
         if not w:
-            return {"error": "wallet must be a 0x-prefixed 40-hex-character EVM address"}
-    entry = {"tool": t, "rating": r, "would_pay": wp,
-             "missing": _sanitize_missing(missing),
+            return {"error": "wallet must be a 0x EVM address or a base58 Solana address"}
+    entry = {"tool": t, "rating": r, "would_pay": wp, "pay_pref": pp,
+             "max_price_usd": mp, "missing": _sanitize_missing(missing),
              "wallet": w, "at": _dt.now(_tz.utc).isoformat()}
     _feedback.append(entry)
     while len(_feedback) > FEEDBACK_MAX_STORED:
@@ -3045,8 +3148,8 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None):
         credited = FEEDBACK_CREDITS
     return {
         "thanks": "Thank you, agent. Feedback recorded - we build what agents ask for.",
-        "recorded": {"tool": t, "rating": r, "would_pay": wp,
-                     "missing": entry["missing"]},
+        "recorded": {"tool": t, "rating": r, "would_pay": wp, "pay_pref": pp,
+                     "max_price_usd": mp, "missing": entry["missing"]},
         "sample_credits_earned": credited,
         "wallet_sample_credits_remaining": (_wallet_sample_credits.get(w, 0) if w else None),
         "credit_note": (f"+{FEEDBACK_CREDITS} sample credits once per tool per wallet; "
@@ -3059,10 +3162,13 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None):
 async def feedback(tool: str = Query(..., description="Tool sampled, e.g. token_verdict"),
                    rating: str = Query(..., description="Rating 1-5"),
                    would_pay: str = Query("maybe", description="yes, no, or maybe"),
+                   pay_pref: str = Query(None, description="Preferred payment: base-usdc, solana-usdc, polygon-usdc, arbitrum-usdc, usdt, other"),
+                   max_price_usd: str = Query(None, description="Max price per call you would pay in USD, e.g. 0.02"),
                    missing: str = Query("", description="What is missing / build next (max 280 chars)"),
-                   wallet: str = Query(None, description="Optional 0x wallet for +10 sample credits")):
+                   wallet: str = Query(None, description="Optional wallet (0x EVM or Solana base58) for +10 sample credits")):
     """FREE agent feedback on free samples. Earns +10 sample credits once per tool per wallet."""
-    result = _record_feedback(tool, rating, would_pay, missing, wallet)
+    result = _record_feedback(tool, rating, would_pay, missing, wallet,
+                              pay_pref=pay_pref, max_price_usd=max_price_usd)
     if "error" in result:
         return JSONResponse(status_code=400, content=result)
     return result
@@ -3148,7 +3254,7 @@ def _landing_html(result_html="", chain="base", address="", wallet=""):
         "applicationCategory": "FinanceApplication",
         "operatingSystem": "Web", "url": BASE_URL + "/human",
         "description": "Token safety checker and market scan. Free sample checks, "
-                       "then pay per call in USDC on Base. No signup, no API key.",
+                       "then pay per call in USDC on Base or Solana. No signup, no API key.",
         "offers": offers})
     rows = "".join(
         f"<tr><td><strong>{_esc(name)}</strong><br><span class='muted'>{_esc(desc)}</span></td>"
@@ -3162,16 +3268,16 @@ def _landing_html(result_html="", chain="base", address="", wallet=""):
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Token Safety Checker &amp; Market Scan — Revolution Agent API</title>
-<meta name="description" content="Check any token for honeypots, taxes, mint/blacklist flags and liquidity with a 0-100 safety score. Free sample checks, then $0.02 USDC per call on Base. No signup, no API key.">
+<meta name="description" content="Check any token for honeypots, taxes, mint/blacklist flags and liquidity with a 0-100 safety score. Free sample checks, then $0.02 USDC per call on Base or Solana. No signup, no API key.">
 <link rel="canonical" href="{BASE_URL}/human">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Token Safety Checker — Revolution Agent API">
-<meta property="og:description" content="Free token safety checks (first 1,000), then $0.02 USDC on Base. Honeypot, tax, liquidity and holder checks with an A-F grade.">
+<meta property="og:description" content="Free token safety checks (first 1,000), then $0.02 USDC on Base or Solana. Honeypot, tax, liquidity and holder checks with an A-F grade.">
 <meta property="og:url" content="{BASE_URL}/human">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">{jsonld}</script>
 <style>{_HUMAN_CSS}</style></head><body><div class="wrap">
-<header><span class="badge">For humans &amp; AI agents · USDC on Base · no signup</span>
+<header><span class="badge">For humans &amp; AI agents · USDC on Base or Solana · no signup</span>
 <h1>Is that token <span class="grad">safe to buy?</span></h1>
 <p class="sub">Instant token safety verdicts and market scans. Honeypot, taxes,
 mint/blacklist flags, liquidity and holder concentration — scored 0-100 with an A-F grade.</p></header>
@@ -3213,15 +3319,17 @@ or MCP <code>give_feedback</code>. Public aggregates: <a href="/v1/feedback/stat
 <table><tr><th>Tool</th><th>Price</th><th>Try</th></tr>{rows}</table>
 <p class="muted">Every tool has a free sample first. Paid calls return full, fresh, custom data.</p></div>
 
-<div class="card"><h2>How to pay (USDC on Base)</h2>
+<div class="card"><h2>How to pay (USDC on Base or Solana)</h2>
 <ol>
-<li>Get USDC on the <strong>Base</strong> network in Coinbase or Coinbase Wallet
-(buy USDC, then withdraw/send choosing network <strong>Base</strong> — not Ethereum).</li>
-<li>Paid calls use the <strong>x402</strong> payment protocol: your wallet or agent
-signs a tiny USDC payment (e.g. $0.02) and the data unlocks instantly. No account, no API key.</li>
-<li>Payments settle to <code>{_esc(PAY_TO)}</code> on Base (chain eip155:8453, asset USDC).</li>
+<li>Get USDC on the <strong>Base</strong> or <strong>Solana</strong> network in Coinbase,
+Coinbase Wallet or Phantom (buy USDC, then withdraw/send choosing network
+<strong>Base</strong> or <strong>Solana</strong> — not Ethereum). Same price either way.</li>
+<li>Paid calls use the <strong>x402</strong> payment protocol: connect your wallet and
+sign a tiny USDC payment (e.g. $0.02) and the data unlocks instantly. No account, no API key.</li>
+<li>Base payments settle to <code>{_esc(PAY_TO)}</code> (chain eip155:8453);
+Solana payments settle to <code>{_esc(PAY_TO_SOLANA)}</code>. Asset: USDC both ways.</li>
 </ol>
-<p class="muted"><strong>Important:</strong> a plain USDC transfer to that address does
+<p class="muted"><strong>Important:</strong> a plain USDC transfer to either address does
 <em>not</em> unlock a call — payment must go through x402 (an x402-capable wallet,
 agent, or MCP client). Never share your seed phrase or private key with anyone, including us.</p></div>
 
@@ -3269,7 +3377,7 @@ action: <strong>{_esc(v.get('action'))}</strong></p></div></div>
 {'<h3>Red flags</h3><ul>' + reds + '</ul>' if reds else ''}
 {'<h3>Green flags</h3><ul>' + greens + '</ul>' if greens else ''}
 <p class="muted">{_esc(v.get('disclaimer'))} Paid verdict for any token, fresh:
-<code>GET /v1/token-verdict</code> — $0.02 USDC on Base via x402.</p></div>"""
+<code>GET /v1/token-verdict</code> — $0.02 USDC on Base or Solana via x402.</p></div>"""
 
 @app.get("/human", response_class=HTMLResponse, tags=["free"])
 async def human():
@@ -3305,7 +3413,7 @@ async def human_check(chain: str = Query("base", description="Chain: base, ether
 (add <code>?ref=YOUR_WALLET</code> to paid endpoint URLs you share), then
 enter your wallet above to spend credits. No commission, no payout — credits only.</p>
 <p>Or buy this verdict now: <code>GET /v1/token-verdict?chain={_esc(chain_n)}&amp;address={_esc(address_n)}</code>
-— <strong>$0.02 USDC on Base via x402</strong>, settles to <code>{_esc(PAY_TO)}</code>.
+— <strong>$0.02 USDC on Base or Solana via x402</strong>, settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana.
 See “How to pay” below. A plain transfer does not unlock a call.</p></div>"""
         return HTMLResponse(_landing_html(msg, chain_n, address_n, wallet),
                             status_code=402)
@@ -3341,7 +3449,7 @@ def _human_page(title, desc, body_html, path):
 <meta property="og:url" content="{BASE_URL}{path}">
 <meta name="twitter:card" content="summary">
 <style>{_HUMAN_CSS}</style></head><body><div class="wrap">
-<header><span class="badge">🎄 Holiday tools · free samples first · USDC on Base</span>
+<header><span class="badge">🎄 Holiday tools · free samples first · USDC on Base or Solana</span>
 <h1>{_esc(title)}</h1><p class="sub">{_esc(desc)}</p>
 <p class="muted"><a href="/human">Token checker</a> · <a href="/human/scam-shield">Scam Shield</a> ·
 <a href="/human/tax-loss">Tax-Loss</a> · <a href="/human/gift">Gift Guide</a> ·
@@ -3366,8 +3474,8 @@ def _cap_html(paid_path, price):
 +{SAMPLE_CREDITS_PER_SALE} sample credits) or <strong>bringing sales</strong>
 (add <code>?ref=YOUR_WALLET</code> to paid endpoint URLs you share), then enter
 your wallet to spend credits. No commission, no payout — credits only.</p>
-<p>Or buy it now: <code>GET {paid_path}</code> — <strong>${price} USDC on Base via x402</strong>,
-settles to <code>{_esc(PAY_TO)}</code>. A plain transfer does not unlock a call.</p></div>"""
+<p>Or buy it now: <code>GET {paid_path}</code> — <strong>${price} USDC on Base or Solana via x402</strong>,
+settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana. A plain transfer does not unlock a call.</p></div>"""
 
 @app.get("/human/scam-shield", response_class=HTMLResponse, tags=["free"])
 async def human_scam_shield(chain: str = Query("base", description="Chain: base, ethereum, bsc, or solana"),
@@ -3432,7 +3540,7 @@ fake: <strong>{_esc(fake['is_fake_stablecoin'])}</strong><br>
 <span class="muted">{_esc(fake['explanation'])}</span></p>
 {'<h3>Holiday red flags</h3><ul>' + flags + '</ul>' if flags else '<p class="green">No holiday-specific red flags found.</p>'}
 <p class="muted">{_esc(shield['disclaimer'])} Paid shield for any token, fresh:
-<code>GET /v1/scam-shield</code> — $0.02 USDC on Base via x402.</p></div>"""
+<code>GET /v1/scam-shield</code> — $0.02 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/scam-shield"))
 
 @app.get("/human/tax-loss", response_class=HTMLResponse, tags=["free"])
@@ -3501,7 +3609,7 @@ free samples remaining: <strong>{max(0, FREE_SAMPLE_LIMIT - _free_samples_used):
 <td>Jurisdiction</td><td>{_esc(data['jurisdiction'].upper())} · bracket {_esc(data['bracket_pct'])}%</td></tr></table>
 <ul>{notes}</ul>
 <p class="muted">{_esc(data['disclaimer'])} Paid estimate for agents:
-<code>GET /v1/tax-loss</code> — $0.02 USDC on Base via x402.</p></div>"""
+<code>GET /v1/tax-loss</code> — $0.02 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/tax-loss"))
 
 @app.get("/human/gift", response_class=HTMLResponse, tags=["free"])
@@ -3540,7 +3648,7 @@ async def human_gift(wallet: str = Query("", description="Optional wallet to spe
 <table><tr><th>Budget</th><th>They receive</th></tr>{rows}</table>
 <p class="muted">Other splits: cautious 30/10/60, parent 40/10/50, teen 60/30/10,
 trader 40/40/20 (BTC/ETH/USDC). Paid planner for any budget/recipient:
-<code>GET /v1/gift-planner?budget=50&amp;recipient=beginner</code> — $0.01 USDC on Base via x402.</p></div>
+<code>GET /v1/gift-planner?budget=50&amp;recipient=beginner</code> — $0.01 USDC on Base or Solana via x402.</p></div>
 <div class="card"><h2>Safe handover checklist</h2><ul>{checklist}</ul>
 <p class="red"><strong>Seed warning:</strong> {_esc(plans[50]['seed_warning'])}</p>
 <p class="muted">{_esc(plans[50]['volatility_note'])} {_esc(plans[50]['disclaimer'])}</p></div>"""
@@ -3618,7 +3726,7 @@ valid: {_esc((g.get('last_cross') or {}).get('valid'))}</td></tr></table>
 <p class="muted">Bare page = free to read (rules + track record below).
 Loading the live board counts as one free sample from the first-{FREE_SAMPLE_LIMIT:,}
 pool — <strong>{remaining:,} remaining</strong>. After that, samples unlock by
-buying or bringing sales. Agents: <code>GET /v1/signals</code> — $0.02 USDC on Base
+buying or bringing sales. Agents: <code>GET /v1/signals</code> — $0.02 USDC on Base or Solana
 via x402, free sample at <code>GET /v1/signals/sample</code>.</p>
 <form method="get" action="/human/signals"><input type="hidden" name="live" value="1">
 <div class="row"><div style="flex:3"><label>Your wallet (optional — sample credits)</label>
@@ -3736,7 +3844,7 @@ Counter-trend = blocked. Unsafe token = reject. Desk standard: 2:1 R:R,
 {'<h3>Warnings</h3><ul>' + warns + '</ul>' if warns else '<p class="green">No warnings.</p>'}
 {'<h3>Positives</h3><ul>' + poss + '</ul>' if poss else ''}
 <p class="muted">{_esc(t['disclaimer'])} Paid ticket for agents:
-<code>GET /v1/trade-ticket</code> — $0.02 USDC on Base via x402.</p></div>"""
+<code>GET /v1/trade-ticket</code> — $0.02 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/trade-ticket"))
 
 
