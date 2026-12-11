@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: revolution-agent-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PAY_TO
+        value: 0xdC7c963bBBC2147a171BC6bdc04083eA7Beec2C7
