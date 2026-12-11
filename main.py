@@ -56,6 +56,9 @@ routes = {
     "GET /v1/token-verdict": route("$0.02", "Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. Free sample at /v1/token-verdict/sample."),
     "GET /v1/market-scan": route("$0.02", "Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
     "GET /v1/bundle": route("$0.01", "Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
+    "GET /v1/scam-shield": route("$0.02", "Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. Free sample at /v1/scam-shield/sample."),
+    "GET /v1/tax-loss": route("$0.02", "Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. Free sample at /v1/tax-loss/sample."),
+    "GET /v1/gift-planner": route("$0.01", "Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. Free sample at /v1/gift-planner/sample."),
 }
 
 PRICES = {
@@ -68,6 +71,9 @@ PRICES = {
     "/v1/bundle": "0.01",
     "/v1/token-verdict": "0.02",
     "/v1/market-scan": "0.02",
+    "/v1/scam-shield": "0.02",
+    "/v1/tax-loss": "0.02",
+    "/v1/gift-planner": "0.01",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -101,7 +107,9 @@ def _record(request, response):
         counts = _path_counts(path)
         counts["requests"] += 1
         if path == "/v1/sample" or path.endswith("/sample") or (
-                path == "/human/check" and response.status_code == 200):
+                path in ("/human/check", "/human/scam-shield", "/human/tax-loss", "/human/gift")
+                and response.status_code == 200
+                and (path == "/human/gift" or request.url.query)):
             _stats["free_sample_hits"] += 1
         if response.status_code == 402:
             _stats["unpaid_402"] += 1
@@ -375,6 +383,9 @@ def _pitch() -> dict:
             {"path": "/v1/mining-estimate?khs=4&watts=45", "price_usdc": "0.005", "returns": "Monero mining profitability estimate"},
             {"path": "/v1/bandwidth-stack", "price_usdc": "0.01", "returns": "bandwidth-sharing passive income stack"},
             {"path": "/v1/faucet-rotation", "price_usdc": "0.01", "returns": "daily crypto faucet claim rotation"},
+            {"path": "/v1/scam-shield?chain=base&address=0x...", "price_usdc": "0.02", "returns": "HOLIDAY: scam shield - verdict + fake USDC/USDT contract check + presale/giveaway red flags"},
+            {"path": "/v1/tax-loss?symbol=BTC&buy_price=100000&amount=0.01", "price_usdc": "0.02", "returns": "HOLIDAY/YEAR-END: tax-loss harvest estimate, Dec 31 countdown, US saving estimate, Canada superficial-loss warning"},
+            {"path": "/v1/gift-planner?budget=50&recipient=beginner", "price_usdc": "0.01", "returns": "HOLIDAY: crypto gift split with live BTC/ETH/USDC amounts + safe handover checklist"},
         ],
         "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/community", "/v1/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
         "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:],
@@ -810,6 +821,287 @@ async def market_scan(chain: str = Query("base", description="Yield chain focus;
 
 
 
+# --- Holiday seasonal layer: scam shield, tax-loss, gift planner ---
+# Known USDC/USDT contracts (verified 2026-12-11 against issuer-registry
+# roundups; BSC versions are Binance-Peg, Base USDT is bridged - labeled).
+KNOWN_STABLECOINS = {
+    "base": {
+        "USDC": {"address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "note": "Circle native USDC on Base"},
+        "USDT": {"address": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", "note": "bridged USDT on Base"},
+    },
+    "ethereum": {
+        "USDC": {"address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "note": "Circle native USDC on Ethereum"},
+        "USDT": {"address": "0xdAC17F958D2ee523a2206206994597C13D831ec7", "note": "Tether USDT on Ethereum"},
+    },
+    "bsc": {
+        "USDC": {"address": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", "note": "Binance-Peg USDC on BSC (not Circle-issued)"},
+        "USDT": {"address": "0x55d398326f99059fF775485246999027B3197955", "note": "Binance-Peg BSC-USD/USDT (not Tether-issued)"},
+    },
+    "solana": {
+        "USDC": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "note": "Circle native USDC mint on Solana"},
+        "USDT": {"address": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "note": "Tether USDT mint on Solana"},
+    },
+}
+_HOLIDAY_SCAM_WORDS = ("giveaway", "presale", "pre-sale", "airdrop", "free",
+                       "claim", "bonus", "reward", "santa", "christmas",
+                       "holiday", "double your", "guaranteed")
+
+def _fake_stablecoin_check(chain, address, name=None, symbol=None):
+    """Pure check: does the token claim to be USDC/USDT/USD-stablecoin
+    while its contract is not the known contract for that chain?"""
+    chain = (chain or "").strip().lower()
+    sym = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
+    nm = (name or "").lower()
+    claimed = None
+    if sym.startswith("USDC") or "usd coin" in nm:
+        claimed = "USDC"
+    elif sym.startswith("USDT") or "tether" in nm:
+        claimed = "USDT"
+    elif sym.startswith("USD"):
+        claimed = "USD"
+    known = KNOWN_STABLECOINS.get(chain, {})
+    def _eq(a, b):
+        return a == b if chain == "solana" else a.lower() == b.lower()
+    matched = None
+    for asset, info in known.items():
+        if _eq(address or "", info["address"]):
+            matched = asset
+    if claimed in ("USDC", "USDT"):
+        verified = matched == claimed
+        return {"claims_stablecoin": True, "claimed_asset": claimed,
+                "contract_matches_known": verified,
+                "is_fake_stablecoin": not verified,
+                "known_contract": known.get(claimed, {}).get("address"),
+                "known_contract_note": known.get(claimed, {}).get("note"),
+                "matched_known_asset": matched,
+                "explanation": (f"Contract matches the known {claimed} contract on {chain}."
+                                if verified else
+                                f"Token claims to be {claimed} but contract {address} is NOT the "
+                                f"known {claimed} contract on {chain} "
+                                f"({known.get(claimed, {}).get('address')}). Treat as impersonator/fake.")}
+    if claimed == "USD":
+        return {"claims_stablecoin": True, "claimed_asset": "USD",
+                "contract_matches_known": matched is not None,
+                "is_fake_stablecoin": matched is None,
+                "known_contract": None, "known_contract_note": None,
+                "matched_known_asset": matched,
+                "explanation": ("USD-prefixed symbol but contract matches neither known USDC nor USDT "
+                                f"on {chain}. Verify the issuer before trusting the $1 claim."
+                                if matched is None else
+                                f"Contract matches known {matched} on {chain}.")}
+    return {"claims_stablecoin": False, "claimed_asset": None,
+            "contract_matches_known": matched is not None,
+            "is_fake_stablecoin": False, "known_contract": None,
+            "known_contract_note": None, "matched_known_asset": matched,
+            "explanation": "Token does not claim to be USDC/USDT; no impersonation flag."}
+
+async def fetch_scam_shield(chain: str, address: str) -> dict:
+    verdict = await fetch_token_verdict(chain, address)  # validates chain/address
+    chain_n = verdict["chain"]; address_n = verdict["address"]
+    fake = _fake_stablecoin_check(chain_n, address_n,
+                                  verdict.get("token_name"), verdict.get("token_symbol"))
+    flags = []
+    name_sym = f"{verdict.get('token_name') or ''} {verdict.get('token_symbol') or ''}".lower()
+    scam_words = [w for w in _HOLIDAY_SCAM_WORDS if w in name_sym]
+    if fake["is_fake_stablecoin"]:
+        flags.append("FAKE STABLECOIN: " + fake["explanation"])
+    if scam_words:
+        flags.append(f"Holiday-scam wording in name/symbol ({', '.join(scam_words)}): "
+                     "legit projects rarely promise giveaways, presales or doubled money. "
+                     "Never connect a wallet or send funds to 'claim' a holiday reward.")
+    age = (verdict.get("top_pool") or {}).get("age_days")
+    if age is not None and age < 7:
+        flags.append(f"Brand-new pool ({age} days old): holiday rug pulls launch, pump and vanish fast.")
+    elif age is not None and age < 30:
+        flags.append(f"Young pool ({age} days old): little track record, extra caution.")
+    top10 = verdict.get("top10_holder_pct")
+    if top10 is not None and top10 > 50:
+        flags.append(f"Top 10 wallets hold {top10}%: insiders can dump on buyers at any time.")
+    elif top10 is not None and top10 > 30:
+        flags.append(f"Top 10 wallets hold {top10}%: concentrated ownership.")
+    liq = verdict.get("liquidity_usd_total")
+    if liq is None or liq < 10000:
+        flags.append("Little or no liquidity: you may be able to buy but not sell.")
+    if verdict.get("honeypot"):
+        flags.append("Honeypot detected: buyers may be unable to sell at all.")
+    for label in ("buy_tax_pct", "sell_tax_pct"):
+        tax = verdict.get(label)
+        if tax is not None and tax > 10:
+            flags.append(f"{label.replace('_pct','').replace('_',' ')} is {tax}%: a large cut on every trade.")
+    if (verdict.get("flags") or {}).get("is_mintable") and not (verdict.get("flags") or {}).get("trust_list"):
+        flags.append("Mintable supply: creators can inflate the token and dilute holders.")
+    score = verdict["safety_score"]
+    if fake["is_fake_stablecoin"]:
+        score = min(score, 5)
+    if scam_words:
+        score = max(0, score - 15)
+    grade = "A" if score >= 85 else "B" if score >= 70 else "C" if score >= 55 else "D" if score >= 40 else "F"
+    action = "solid" if score >= 80 else "speculative" if score >= 60 else "caution" if score >= 40 else "avoid"
+    summary = ("STOP: this looks like a fake stablecoin impersonator. Do not buy or accept it as dollars."
+               if fake["is_fake_stablecoin"] else
+               f"Shield score {score}/100 (grade {grade}, action: {action}). " +
+               (f"{len(flags)} holiday red flag(s) found - read them before sending any money."
+                if flags else "No holiday-specific red flags found; still verify before trading."))
+    return {"seasonal": "holiday-scam-shield", "chain": chain_n, "address": address_n,
+            "token_name": verdict.get("token_name"), "token_symbol": verdict.get("token_symbol"),
+            "shield_score": score, "grade": grade, "action": action,
+            "plain_english_summary": summary,
+            "fake_stablecoin_check": fake,
+            "holiday_red_flags": flags,
+            "holder_concentration_top10_pct": top10,
+            "pool_age_days": age,
+            "liquidity_usd_total": liq,
+            "verdict": verdict,
+            "disclaimer": "Automated heuristic from public data; not financial advice. Verify contracts on the issuer/explorer before trading.",
+            "timestamp": datetime.now(timezone.utc).isoformat()}
+
+@app.get("/v1/scam-shield")
+async def scam_shield(chain: str = Query("base", description="Chain: base, ethereum, bsc, or solana"),
+                      address: str = Query(..., description="Token contract/mint address")):
+    try:
+        return await fetch_scam_shield(chain, address)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+
+def compute_tax_loss(symbol, buy_price, amount, current_price, other_gains=0.0,
+                     bracket=22.0, jurisdiction="us", today=None):
+    """Pure tax-loss harvest estimate. Estimate only, not tax advice."""
+    from datetime import date as _date
+    symbol = (symbol or "").strip().upper()
+    if not _SYMBOL_RE.match(symbol):
+        raise ValueError("symbol must be 2-10 alphanumeric characters, e.g. BTC")
+    buy_price, amount = float(buy_price), float(amount)
+    current_price, other_gains, bracket = float(current_price), float(other_gains), float(bracket)
+    if buy_price <= 0 or amount <= 0 or current_price <= 0:
+        raise ValueError("buy_price, amount and current price must be positive")
+    if other_gains < 0:
+        raise ValueError("other_gains cannot be negative")
+    if not 0 <= bracket <= 60:
+        raise ValueError("bracket must be a percent between 0 and 60, e.g. 22")
+    jur = (jurisdiction or "us").strip().lower()
+    if jur in ("ca", "canada"):
+        jur = "ca"
+    elif jur not in ("us", "usa"):
+        raise ValueError("jurisdiction must be 'us' or 'ca'")
+    else:
+        jur = "us"
+    today = today or _date.today()
+    deadline = _date(today.year, 12, 31)
+    cost = round(buy_price * amount, 2)
+    value = round(current_price * amount, 2)
+    unreal = round(value - cost, 2)
+    loss = round(max(0.0, -unreal), 2)
+    out = {"seasonal": "year-end-tax-loss", "symbol": symbol,
+           "buy_price_usd": buy_price, "amount": amount,
+           "current_price_usd": current_price,
+           "cost_basis_usd": cost, "current_value_usd": value,
+           "unrealized_gain_loss_usd": unreal,
+           "harvestable_loss_usd": loss,
+           "other_gains_usd": other_gains, "bracket_pct": bracket,
+           "jurisdiction": jur,
+           "deadline": deadline.isoformat(),
+           "days_until_dec_31": max(0, (deadline - today).days),
+           "disclaimer": "Estimate only, not tax advice. Rules vary by filing status, holding period, state/province and current law - confirm with a tax professional before selling."}
+    if jur == "us":
+        offset_gains = round(min(loss, other_gains), 2)
+        ordinary = round(min(max(loss - offset_gains, 0.0), 3000.0), 2)
+        carry = round(max(loss - offset_gains - ordinary, 0.0), 2)
+        out.update({
+            "loss_offsetting_other_gains_usd": offset_gains,
+            "loss_offsetting_ordinary_income_usd": ordinary,
+            "ordinary_income_offset_cap_usd": 3000,
+            "capital_loss_carryforward_usd": carry,
+            "estimated_tax_saving_usd": round((offset_gains + ordinary) * bracket / 100, 2),
+            "notes": ["US: capital losses offset capital gains first, then up to $3,000/yr of ordinary income ($1,500 if married filing separately); excess carries forward.",
+                      "Saving estimate applies your bracket to the offset amount - actual capital-gains rates may differ.",
+                      "Crypto is generally not subject to the US wash-sale rule for securities as of this writing, but law can change; do not rely on this alone."]})
+    else:
+        out.update({
+            "estimated_tax_saving_usd": None,
+            "allowable_capital_loss_estimate_usd": round(loss * 0.5, 2),
+            "notes": ["Canada: generally only 50% of a capital loss is an allowable capital loss, usable against taxable capital gains (carry back 3 years / forward indefinitely). No US-style $3,000 ordinary-income offset - so no US saving math is claimed here.",
+                      "SUPERFICIAL LOSS WARNING (Canada): if you (or an affiliated person) buy the same or identical property within 30 days before or after the sale (61-day window) and still hold it, the loss can be denied/deferred as a superficial loss. Wait out the window or get advice."]})
+    if loss == 0:
+        out["notes"] = out.get("notes", []) + ["No harvestable loss at current price: position is at a gain or break-even."]
+    return out
+
+async def fetch_tax_loss(symbol, buy_price, amount, other_gains=0.0, bracket=22.0, jurisdiction="us"):
+    price = await fetch_crypto_price(symbol)  # validates symbol
+    out = compute_tax_loss(symbol, buy_price, amount, price["price_usd"],
+                           other_gains, bracket, jurisdiction)
+    out["price_source"] = price["source"]
+    out["timestamp"] = datetime.now(timezone.utc).isoformat()
+    return out
+
+@app.get("/v1/tax-loss")
+async def tax_loss(symbol: str = Query("BTC", description="Crypto symbol, e.g. BTC, ETH, SOL"),
+                   buy_price: float = Query(..., description="Your buy price per coin in USD"),
+                   amount: float = Query(..., description="How many coins you hold"),
+                   other_gains: float = Query(0, description="Other realized gains this year in USD"),
+                   bracket: float = Query(22, description="Marginal tax bracket percent, e.g. 22"),
+                   jurisdiction: str = Query("us", description="'us' or 'ca' (Canada superficial-loss warning)")):
+    try:
+        return await fetch_tax_loss(symbol, buy_price, amount, other_gains, bracket, jurisdiction)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+
+_GIFT_SPLITS = {  # recipient -> {asset: pct}
+    "beginner": {"BTC": 50, "ETH": 25, "USDC": 25},
+    "cautious": {"BTC": 30, "ETH": 10, "USDC": 60},
+    "parent": {"BTC": 40, "ETH": 10, "USDC": 50},
+    "teen": {"BTC": 60, "ETH": 30, "USDC": 10},
+    "trader": {"BTC": 40, "ETH": 40, "USDC": 20},
+}
+
+async def fetch_gift_planner(budget=50.0, recipient="beginner", prices=None):
+    budget = float(budget)
+    if not 1 <= budget <= 100000:
+        raise ValueError("budget must be between 1 and 100000 USD")
+    recipient = (recipient or "beginner").strip().lower()
+    if recipient not in _GIFT_SPLITS:
+        raise ValueError("recipient must be one of: " + ", ".join(sorted(_GIFT_SPLITS)))
+    if prices is None:
+        btc, eth = await asyncio.gather(fetch_crypto_price("BTC"), fetch_crypto_price("ETH"))
+        prices = {"BTC": btc["price_usd"], "ETH": eth["price_usd"], "USDC": 1.0}
+    split = []
+    for asset, pct in _GIFT_SPLITS[recipient].items():
+        usd = round(budget * pct / 100, 2)
+        split.append({"asset": asset, "pct": pct, "usd": usd,
+                      "amount": round(usd / prices[asset], 8),
+                      "price_usd": prices[asset]})
+    return {"seasonal": "holiday-gift-planner", "budget_usd": budget,
+            "recipient": recipient, "suggested_split": split,
+            "live_prices_usd": prices,
+            "handover_checklist": [
+                "Use their own wallet/account - never an account you control in their name",
+                "Send a tiny test amount first and confirm it arrived on the right network",
+                "Match network exactly (e.g. USDC on Base vs Ethereum are different rails)",
+                "Include a plain-English note: what it is, that prices swing, and how to sell",
+                "Show them how to check the balance and where the sell button is",
+                "Keep the receipt/tx hash for both of your records"],
+            "seed_warning": ("NEVER gift or ask for a seed phrase/private key. If you set up a wallet "
+                             "for them, they must generate and back up their own seed offline - anyone "
+                             "with the seed owns the funds, including you."),
+            "volatility_note": ("BTC/ETH can drop 20-50% in weeks; USDC is designed to stay ~$1 but is "
+                                "not a bank deposit. Gift only what you can afford to see swing."),
+            "disclaimer": "Educational planner, not financial advice.",
+            "timestamp": datetime.now(timezone.utc).isoformat()}
+
+@app.get("/v1/gift-planner")
+async def gift_planner(budget: float = Query(50, description="Gift budget in USD"),
+                       recipient: str = Query("beginner", description="beginner, cautious, parent, teen, or trader")):
+    try:
+        return await fetch_gift_planner(budget, recipient)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+
+
 # --- Free samples for every paid tool + community/plug layer (all free) ---
 # Owner policy: free samples, not referral commission. Samples return
 # real but limited/cached/example data, clearly labeled, cached 60s to
@@ -917,6 +1209,34 @@ async def faucet_rotation_sample():
     return _sample_wrap("/v1/faucet-rotation", limited,
                         "Core sites only. Paid: full hourly stack, cadences, warnings.")
 
+@app.get("/v1/scam-shield/sample")
+async def scam_shield_sample():
+    try:
+        data = await fetch_scam_shield("base", USDC_BASE)
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/scam-shield", data,
+                        "Sample shield check on real Base USDC (verified contract). Paid: any token/chain, fresh, with fake-stablecoin impersonation check.")
+
+@app.get("/v1/tax-loss/sample")
+async def tax_loss_sample():
+    try:
+        data = await _cached_sample(
+            "tax-loss", lambda: fetch_tax_loss("BTC", 100000, 0.01, 500, 22, "us"))
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/tax-loss", data,
+                        "Example inputs (BTC bought $100,000, 0.01 coins, $500 other gains, 22% bracket, US), cached 60s. Paid: your exact symbol/cost/amount/gains/bracket/jurisdiction, fresh price.")
+
+@app.get("/v1/gift-planner/sample")
+async def gift_planner_sample():
+    try:
+        data = await _cached_sample("gift", lambda: fetch_gift_planner(50, "beginner"))
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/gift-planner", data,
+                        "$50 beginner example, cached 60s. Paid: your budget and recipient type, fresh live amounts.")
+
 def _menu():
     return [{"path": p, "price_usdc": PRICES[p], "free_sample": p + "/sample"}
             for p in PRICES]
@@ -932,6 +1252,13 @@ async def stats():
         "note": "In-memory counters since last restart/deploy; not lifetime totals. No IPs stored.",
         "totals": dict(_stats),
         "per_endpoint": {p: dict(c) for p, c in sorted(_by_path.items())},
+        "holiday_seasonal": {
+            "note": "Seasonal tools for the holidays/year-end; free samples first, same 1,000-sample pool.",
+            "tools": [
+                {"path": "/v1/scam-shield", "price_usdc": PRICES["/v1/scam-shield"], "free_sample": "/v1/scam-shield/sample", "human": "/human/scam-shield", "what": "fake USDC/USDT impersonator + presale/giveaway scam shield"},
+                {"path": "/v1/tax-loss", "price_usdc": PRICES["/v1/tax-loss"], "free_sample": "/v1/tax-loss/sample", "human": "/human/tax-loss", "what": "year-end tax-loss harvest estimate + Dec 31 countdown"},
+                {"path": "/v1/gift-planner", "price_usdc": PRICES["/v1/gift-planner"], "free_sample": "/v1/gift-planner/sample", "human": "/human/gift", "what": "crypto gift split with live amounts + handover checklist"},
+            ]},
         "paid_menu": _menu(),
         "free_sample_policy": _sample_stats() if "_sample_stats" in globals() else {},
         "free_samples": SAMPLE_PATHS,
@@ -1153,6 +1480,52 @@ TOOL_CATALOG = [
         "example_text": "Give my human a daily faucet claim rotation",
         "sample_handler": "faucet_rotation_sample",
         "tags": ["faucet", "free-crypto", "passive-income"],
+    },
+    {
+        "name": "scam_shield", "path": "/v1/scam-shield",
+        "title": "Holiday Scam Shield",
+        "when": "a token, presale, giveaway or 'USDC/USDT' airdrop looks too good this holiday season",
+        "what": "full token verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age, plain-English presale/giveaway red flags, shield score/grade/action",
+        "input": _schema({
+            "chain": _str("Chain: base, ethereum, bsc, or solana", enum=["base", "ethereum", "bsc", "solana"], default="base"),
+            "address": _str("Token contract address (0x... for EVM, base58 mint for Solana)"),
+        }, ["address"]),
+        "example": {"chain": "base", "address": USDC_BASE},
+        "example_text": "Is this holiday giveaway token / fake USDC a scam?",
+        "sample_handler": "scam_shield_sample",
+        "tags": ["holiday", "scam", "fake-stablecoin", "token-safety", "giveaway"],
+    },
+    {
+        "name": "tax_loss", "path": "/v1/tax-loss",
+        "title": "Year-End Tax-Loss Harvest Estimate",
+        "when": "before Dec 31, deciding whether selling a losing position saves tax",
+        "what": "live price, unrealized gain/loss, harvestable loss, estimated US saving (offset gains + up to $3,000 ordinary income, carryforward), Canada superficial-loss warning, Dec 31 countdown; estimate, not tax advice",
+        "input": _schema({
+            "symbol": _str("Crypto symbol, e.g. BTC, ETH, SOL", default="BTC"),
+            "buy_price": _num("Buy price per coin in USD"),
+            "amount": _num("How many coins held"),
+            "other_gains": _num("Other realized gains this year in USD", default=0),
+            "bracket": _num("Marginal tax bracket percent, e.g. 22", default=22),
+            "jurisdiction": _str("'us' or 'ca'", enum=["us", "ca"], default="us"),
+        }, ["buy_price", "amount"]),
+        "example": {"symbol": "BTC", "buy_price": 100000, "amount": 0.01, "other_gains": 500, "bracket": 22, "jurisdiction": "us"},
+        "example_text": "How much tax could harvesting my BTC loss save before Dec 31?",
+        "sample_handler": "tax_loss_sample",
+        "tags": ["holiday", "tax", "tax-loss-harvesting", "year-end"],
+    },
+    {
+        "name": "gift_planner", "path": "/v1/gift-planner",
+        "title": "Crypto Gift Planner",
+        "when": "gifting crypto for the holidays and you want a sane split + safe handover",
+        "what": "live BTC/ETH/USDC amounts for your budget, suggested split by recipient type (beginner/cautious/parent/teen/trader), handover checklist, seed-phrase warning, volatility note",
+        "input": _schema({
+            "budget": _num("Gift budget in USD", default=50),
+            "recipient": _str("beginner, cautious, parent, teen, or trader", enum=["beginner", "cautious", "parent", "teen", "trader"], default="beginner"),
+        }),
+        "example": {"budget": 50, "recipient": "beginner"},
+        "example_text": "Plan a $50 crypto gift for a beginner",
+        "sample_handler": "gift_planner_sample",
+        "tags": ["holiday", "gift", "bitcoin", "ethereum", "usdc"],
     },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
@@ -1410,7 +1783,7 @@ def _agent_card():
         "name": "Revolution Agent API",
         "description": ("The plug for AI agents: token safety verdicts before you buy, ranked market-scan "
                         "briefs, live crypto prices, Base gas and wallet balances, and honest passive-income "
-                        "intel for your human (mining, bandwidth, faucets). Pay-per-call in USDC on Base via "
+                        "intel for your human (mining, bandwidth, faucets), plus holiday seasonal tools: scam shield (fake USDC/USDT), tax-loss harvest estimates, crypto gift planner. Pay-per-call in USDC on Base via "
                         "x402 - no signup, no API key, your wallet is your account. Every tool has a free "
                         "sample: try before you pay."),
         "url": BASE_URL + "/a2a",
@@ -1554,7 +1927,12 @@ Base URL: {BASE_URL}
 - GET /v1/sample - sample hub: one live data point + every free sample + full menu
 - GET /v1/token-verdict/sample, /v1/market-scan/sample, /v1/bundle/sample,
   /v1/crypto-price/sample, /v1/base-gas/sample, /v1/wallet-balance/sample,
-  /v1/mining-estimate/sample, /v1/bandwidth-stack/sample, /v1/faucet-rotation/sample
+  /v1/mining-estimate/sample, /v1/bandwidth-stack/sample, /v1/faucet-rotation/sample,
+  /v1/scam-shield/sample, /v1/tax-loss/sample, /v1/gift-planner/sample
+- Holiday seasonal: scam_shield (fake-stablecoin/giveaway shield, 0.02),
+  tax_loss (year-end harvest estimate + Dec 31 countdown, 0.02),
+  gift_planner (live gift split + handover checklist, 0.01).
+  Human pages: /human/scam-shield, /human/tax-loss, /human/gift
 - GET /community - who we are, service promises, menu
 - GET /v1/stats - live counters (requests, samples, 402s, paid successes)
 - GET / - service index; GET /llms.txt - this file
@@ -1807,6 +2185,9 @@ _HUMAN_TOOLS = [
     ("/v1/mining-estimate", "Mining Estimate", "Monero CPU-mining profitability from hashrate and power draw."),
     ("/v1/bandwidth-stack", "Bandwidth Stack", "Bandwidth-sharing apps, rates, cashout minimums and safety rules."),
     ("/v1/faucet-rotation", "Faucet Rotation", "Daily crypto faucet claim rotation with realistic earnings."),
+    ("/v1/scam-shield", "Holiday Scam Shield", "Fake USDC/USDT impersonator check plus presale/giveaway red flags in plain English."),
+    ("/v1/tax-loss", "Tax-Loss Harvest Estimate", "Year-end harvestable loss and estimated US tax saving before Dec 31. Estimate, not tax advice."),
+    ("/v1/gift-planner", "Crypto Gift Planner", "Live BTC/ETH/USDC gift split by recipient type with a safe handover checklist."),
 ]
 
 _HUMAN_CSS = """
@@ -1900,6 +2281,11 @@ mint/blacklist flags, liquidity and holder concentration — scored 0-100 with a
 <input id="wallet" name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
 <button type="submit">Check token free</button></div></form>
 {result_html}</div>
+
+<div class="card"><h2>🎄 Holiday tools</h2>
+<p><a href="/human/scam-shield"><strong>Scam Shield</strong></a> — check a giveaway/presale token or fake USDC/USDT before you send money.<br>
+<a href="/human/tax-loss"><strong>Tax-Loss Calculator</strong></a> — estimate year-end harvest savings before Dec 31.<br>
+<a href="/human/gift"><strong>Crypto Gift Guide</strong></a> — live $25/$50/$100 BTC/ETH/USDC gift amounts and safe handover.</p></div>
 
 <div class="card"><h2>Pricing — pay per call, no subscription</h2>
 <table><tr><th>Tool</th><th>Price</th><th>Try</th></tr>{rows}</table>
@@ -2018,6 +2404,224 @@ See “How to pay” below. A plain transfer does not unlock a call.</p></div>""
     return HTMLResponse(_landing_html(_verdict_html(verdict, gate),
                                       chain_n, address_n, wallet))
 
+
+# --- Holiday human pages ---
+def _human_page(title, desc, body_html, path):
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_esc(title)} — Revolution Agent API</title>
+<meta name="description" content="{_esc(desc)}">
+<link rel="canonical" href="{BASE_URL}{path}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{_esc(title)} — Revolution Agent API">
+<meta property="og:description" content="{_esc(desc)}">
+<meta property="og:url" content="{BASE_URL}{path}">
+<meta name="twitter:card" content="summary">
+<style>{_HUMAN_CSS}</style></head><body><div class="wrap">
+<header><span class="badge">🎄 Holiday tools · free samples first · USDC on Base</span>
+<h1>{_esc(title)}</h1><p class="sub">{_esc(desc)}</p>
+<p class="muted"><a href="/human">Token checker</a> · <a href="/human/scam-shield">Scam Shield</a> ·
+<a href="/human/tax-loss">Tax-Loss</a> · <a href="/human/gift">Gift Guide</a> ·
+<a href="/community">For agents</a></p></header>
+{body_html}
+<footer>Automated heuristic/estimate from public data. Not financial or tax advice.
+Revolution Agent API · <a href="/human">/human</a> · <a href="/llms.txt">llms.txt</a></footer>
+</div></body></html>"""
+
+def _refund_sample(gate):
+    if gate["source"] == "global_pool":
+        globals()["_free_samples_used"] = max(0, _free_samples_used - 1)
+    elif gate.get("wallet"):
+        _wallet_sample_credits[gate["wallet"]] = _wallet_sample_credits.get(gate["wallet"], 0) + 1
+
+def _cap_html(paid_path, price):
+    return f"""<div class="card" style="background:#2a1f12"><h3>Free sample pool used up</h3>
+<p>The first {FREE_SAMPLE_LIMIT:,} free samples are gone. Samples unlock by
+<strong>buying</strong> (each settled paid call earns the payer wallet
++{SAMPLE_CREDITS_PER_SALE} sample credits) or <strong>bringing sales</strong>
+(add <code>?ref=YOUR_WALLET</code> to paid endpoint URLs you share), then enter
+your wallet to spend credits. No commission, no payout — credits only.</p>
+<p>Or buy it now: <code>GET {paid_path}</code> — <strong>${price} USDC on Base via x402</strong>,
+settles to <code>{_esc(PAY_TO)}</code>. A plain transfer does not unlock a call.</p></div>"""
+
+@app.get("/human/scam-shield", response_class=HTMLResponse, tags=["free"])
+async def human_scam_shield(chain: str = Query("base", description="Chain: base, ethereum, bsc, or solana"),
+                            address: str = Query("", description="Token contract/mint address"),
+                            wallet: str = Query("", description="Optional wallet to spend earned sample credits")):
+    """Human holiday scam-shield checker. Bare page = form (no sample
+    consumed); submitting an address counts toward the 1,000 pool."""
+    chain_n = (chain or "base").strip().lower()
+    address_n = (address or "").strip()
+    remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
+    chain_opts = "".join(
+        f"<option value='{c}'{' selected' if c == chain_n else ''}>{c.title()}</option>"
+        for c in ("base", "ethereum", "bsc", "solana"))
+    form = f"""<div class="card"><h2>Check a token / giveaway / fake stablecoin</h2>
+<p class="muted">Holiday scams impersonate USDC/USDT and promise giveaways or presale
+doubles. Paste the contract address — we check the known stablecoin contracts,
+honeypot/taxes, liquidity, holder concentration and pool age.
+Free samples remaining: <strong>{remaining:,}</strong> of {FREE_SAMPLE_LIMIT:,}.</p>
+<form method="get" action="/human/scam-shield"><div class="row">
+<div><label for="chain">Chain</label><select id="chain" name="chain">{chain_opts}</select></div>
+<div style="flex:3"><label for="address">Token contract / mint address</label>
+<input id="address" name="address" placeholder="0x… token address" value="{_esc(address_n)}"></div>
+</div><div class="row" style="margin-top:10px">
+<div style="flex:3"><label for="wallet">Your wallet (optional — sample credits)</label>
+<input id="wallet" name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
+<button type="submit">Run scam shield free</button></div></form></div>"""
+    title = "Holiday Scam Shield"
+    desc = "Check any token for fake USDC/USDT impersonation, honeypots and holiday giveaway/presale red flags — free sample, then $0.02 USDC."
+    if not address_n:
+        return HTMLResponse(_human_page(title, desc, form, "/human/scam-shield"))
+    valid = chain_n in _CHAINS and bool(
+        _SOLANA_RE.match(address_n) if chain_n == "solana" else _ADDRESS_RE.match(address_n))
+    if not valid:
+        msg = ("<div class='card' style='background:#2a1212'><p class='red'>Invalid chain or "
+               "address. No free sample was used.</p></div>")
+        return HTMLResponse(_human_page(title, desc, form + msg, "/human/scam-shield"), status_code=400)
+    gate = _consume_sample(wallet or None)
+    if not gate["allowed"]:
+        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/scam-shield", "0.02"),
+                                        "/human/scam-shield"), status_code=402)
+    try:
+        shield = await fetch_scam_shield(chain_n, address_n)
+    except RuntimeError as e:
+        _refund_sample(gate)
+        msg = (f"<div class='card' style='background:#2a1212'><p class='red'>Data sources "
+               f"temporarily unavailable ({_esc(e)}). Your free sample was refunded.</p></div>")
+        return HTMLResponse(_human_page(title, desc, form + msg, "/human/scam-shield"), status_code=502)
+    fake = shield["fake_stablecoin_check"]
+    flags = "".join(f"<li class='red'>{_esc(f)}</li>" for f in shield["holiday_red_flags"])
+    result = f"""<div class="card" style="background:#0e1530">
+<p class="muted">Scam shield · {_esc(chain_n)} · <code>{_esc(address_n)}</code><br>
+Free samples remaining: <strong>{max(0, FREE_SAMPLE_LIMIT - _free_samples_used):,}</strong></p>
+<div class="row" style="align-items:center">
+<div class="score">{_esc(shield['shield_score'])}<span class="muted" style="font-size:20px">/100</span></div>
+<div><span class="grade g{_esc(shield['grade'])}">Grade {_esc(shield['grade'])}</span>
+<p style="margin:8px 0 0"><strong>{_esc(shield.get('token_name') or 'Unknown token')}</strong>
+action: <strong>{_esc(shield['action'])}</strong></p></div></div>
+<p>{_esc(shield['plain_english_summary'])}</p>
+<p>Fake-stablecoin check: claims <strong>{_esc(fake.get('claimed_asset') or 'nothing')}</strong> ·
+contract matches known: <strong>{_esc(fake['contract_matches_known'])}</strong> ·
+fake: <strong>{_esc(fake['is_fake_stablecoin'])}</strong><br>
+<span class="muted">{_esc(fake['explanation'])}</span></p>
+{'<h3>Holiday red flags</h3><ul>' + flags + '</ul>' if flags else '<p class="green">No holiday-specific red flags found.</p>'}
+<p class="muted">{_esc(shield['disclaimer'])} Paid shield for any token, fresh:
+<code>GET /v1/scam-shield</code> — $0.02 USDC on Base via x402.</p></div>"""
+    return HTMLResponse(_human_page(title, desc, form + result, "/human/scam-shield"))
+
+@app.get("/human/tax-loss", response_class=HTMLResponse, tags=["free"])
+async def human_tax_loss(symbol: str = Query("BTC", description="Crypto symbol"),
+                         buy_price: float = Query(None, description="Buy price per coin USD"),
+                         amount: float = Query(None, description="Coins held"),
+                         other_gains: float = Query(0, description="Other gains USD"),
+                         bracket: float = Query(22, description="Bracket percent"),
+                         jurisdiction: str = Query("us", description="us or ca"),
+                         wallet: str = Query("", description="Optional wallet for sample credits")):
+    """Human year-end tax-loss calculator. Bare page = form; submitting
+    inputs counts as a free sample (cap enforced). Estimate, not advice."""
+    remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
+    jur = (jurisdiction or "us").strip().lower()
+    form = f"""<div class="card"><h2>Year-end tax-loss harvest calculator</h2>
+<p class="muted">Estimate only, not tax advice. US: losses offset gains, then up to
+$3,000 of ordinary income. Canada: superficial-loss warning included.
+Free samples remaining: <strong>{remaining:,}</strong> of {FREE_SAMPLE_LIMIT:,}.</p>
+<form method="get" action="/human/tax-loss"><div class="row">
+<div><label>Symbol</label><input name="symbol" value="{_esc(symbol)}"></div>
+<div><label>Buy price $/coin</label><input name="buy_price" type="number" step="any" required
+value="{_esc(buy_price if buy_price is not None else '')}" placeholder="100000"></div>
+<div><label>Amount held</label><input name="amount" type="number" step="any" required
+value="{_esc(amount if amount is not None else '')}" placeholder="0.01"></div></div>
+<div class="row" style="margin-top:10px">
+<div><label>Other gains $</label><input name="other_gains" type="number" step="any" value="{_esc(other_gains)}"></div>
+<div><label>Bracket %</label><input name="bracket" type="number" step="any" value="{_esc(bracket)}"></div>
+<div><label>Jurisdiction</label><select name="jurisdiction">
+<option value="us"{' selected' if jur != 'ca' else ''}>United States</option>
+<option value="ca"{' selected' if jur == 'ca' else ''}>Canada</option></select></div>
+<div><label>Wallet (optional credits)</label><input name="wallet" value="{_esc(wallet)}" placeholder="0x…"></div>
+<button type="submit">Calculate free</button></div></form></div>"""
+    title = "Tax-Loss Harvest Calculator"
+    desc = "Estimate year-end crypto tax-loss harvesting savings before Dec 31 — free sample calculator, then $0.02 USDC. Estimate, not tax advice."
+    if buy_price is None or amount is None:
+        return HTMLResponse(_human_page(title, desc, form, "/human/tax-loss"))
+    # Validate before consuming a sample (price fetch validates symbol).
+    try:
+        compute_tax_loss(symbol, buy_price, amount, 1.0, other_gains, bracket, jurisdiction)
+    except ValueError as e:
+        msg = f"<div class='card' style='background:#2a1212'><p class='red'>{_esc(e)}. No free sample was used.</p></div>"
+        return HTMLResponse(_human_page(title, desc, form + msg, "/human/tax-loss"), status_code=400)
+    gate = _consume_sample(wallet or None)
+    if not gate["allowed"]:
+        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/tax-loss", "0.02"),
+                                        "/human/tax-loss"), status_code=402)
+    try:
+        data = await fetch_tax_loss(symbol, buy_price, amount, other_gains, bracket, jurisdiction)
+    except (ValueError, RuntimeError) as e:
+        _refund_sample(gate)
+        code = 400 if isinstance(e, ValueError) else 502
+        msg = f"<div class='card' style='background:#2a1212'><p class='red'>{_esc(e)}. Your free sample was refunded.</p></div>"
+        return HTMLResponse(_human_page(title, desc, form + msg, "/human/tax-loss"), status_code=code)
+    notes = "".join(f"<li>{_esc(n)}</li>" for n in data.get("notes") or [])
+    saving = _money(data["estimated_tax_saving_usd"]) if data.get("estimated_tax_saving_usd") is not None else "n/a (Canada — see notes)"
+    result = f"""<div class="card" style="background:#0e1530">
+<p class="muted">{_esc(data['symbol'])} · live price {_money(data['current_price_usd'])} ·
+<strong>{_esc(data['days_until_dec_31'])} days until Dec 31</strong> ({_esc(data['deadline'])}) ·
+free samples remaining: <strong>{max(0, FREE_SAMPLE_LIMIT - _free_samples_used):,}</strong></p>
+<table>
+<tr><td>Cost basis</td><td>{_money(data['cost_basis_usd'])}</td>
+<td>Current value</td><td>{_money(data['current_value_usd'])}</td></tr>
+<tr><td>Unrealized gain/loss</td><td>{_money(data['unrealized_gain_loss_usd'])}</td>
+<td>Harvestable loss</td><td><strong>{_money(data['harvestable_loss_usd'])}</strong></td></tr>
+<tr><td>Estimated tax saving</td><td><strong>{saving}</strong></td>
+<td>Jurisdiction</td><td>{_esc(data['jurisdiction'].upper())} · bracket {_esc(data['bracket_pct'])}%</td></tr></table>
+<ul>{notes}</ul>
+<p class="muted">{_esc(data['disclaimer'])} Paid estimate for agents:
+<code>GET /v1/tax-loss</code> — $0.02 USDC on Base via x402.</p></div>"""
+    return HTMLResponse(_human_page(title, desc, form + result, "/human/tax-loss"))
+
+@app.get("/human/gift", response_class=HTMLResponse, tags=["free"])
+async def human_gift(wallet: str = Query("", description="Optional wallet to spend earned sample credits")):
+    """Human crypto gift guide with live $25/$50/$100 amounts.
+    Counts once per hit toward the 1,000 free-sample pool; prices
+    cached 60s."""
+    title = "Crypto Gift Guide"
+    desc = "Live $25/$50/$100 BTC, ETH and USDC gift amounts with suggested splits and a safe handover checklist — free sample guide."
+    gate = _consume_sample(wallet or None)
+    if not gate["allowed"]:
+        return HTMLResponse(_human_page(title, desc, _cap_html("/v1/gift-planner", "0.01"),
+                                        "/human/gift"), status_code=402)
+    async def _prices():
+        btc, eth = await asyncio.gather(fetch_crypto_price("BTC"), fetch_crypto_price("ETH"))
+        return {"BTC": btc["price_usd"], "ETH": eth["price_usd"], "USDC": 1.0}
+    try:
+        prices = await _cached_sample("gift-prices", _prices)
+        prices = {k: prices[k] for k in ("BTC", "ETH", "USDC")}
+        plans = {b: await fetch_gift_planner(b, "beginner", prices=prices) for b in (25, 50, 100)}
+    except (ValueError, RuntimeError) as e:
+        _refund_sample(gate)
+        msg = f"<div class='card' style='background:#2a1212'><p class='red'>Prices temporarily unavailable ({_esc(e)}). Your free sample was refunded.</p></div>"
+        return HTMLResponse(_human_page(title, desc, msg, "/human/gift"), status_code=502)
+    rows = ""
+    for budget, plan in plans.items():
+        cells = " · ".join(
+            f"<strong>{_esc(x['asset'])}</strong> {_money(x['usd'])} = {x['amount']:.8f}".rstrip("0").rstrip(".")
+            for x in plan["suggested_split"])
+        rows += f"<tr><td class='price'>${budget}</td><td>{cells}</td></tr>"
+    checklist = "".join(f"<li>{_esc(c)}</li>" for c in plans[50]["handover_checklist"])
+    body = f"""<div class="card"><h2>Live gift amounts (beginner split: 50% BTC / 25% ETH / 25% USDC)</h2>
+<p class="muted">Live prices — BTC {_money(prices['BTC'])} · ETH {_money(prices['ETH'])} · USDC $1.00
+(cached up to 60s). Free samples remaining:
+<strong>{max(0, FREE_SAMPLE_LIMIT - _free_samples_used):,}</strong> of {FREE_SAMPLE_LIMIT:,}.</p>
+<table><tr><th>Budget</th><th>They receive</th></tr>{rows}</table>
+<p class="muted">Other splits: cautious 30/10/60, parent 40/10/50, teen 60/30/10,
+trader 40/40/20 (BTC/ETH/USDC). Paid planner for any budget/recipient:
+<code>GET /v1/gift-planner?budget=50&amp;recipient=beginner</code> — $0.01 USDC on Base via x402.</p></div>
+<div class="card"><h2>Safe handover checklist</h2><ul>{checklist}</ul>
+<p class="red"><strong>Seed warning:</strong> {_esc(plans[50]['seed_warning'])}</p>
+<p class="muted">{_esc(plans[50]['volatility_note'])} {_esc(plans[50]['disclaimer'])}</p></div>"""
+    return HTMLResponse(_human_page(title, desc, body, "/human/gift"))
+
 @app.get("/robots.txt", response_class=PlainTextResponse, tags=["free"])
 async def robots_txt():
     return PlainTextResponse(
@@ -2026,7 +2630,8 @@ async def robots_txt():
 
 @app.get("/sitemap.xml", tags=["free"])
 async def sitemap_xml():
-    paths = ["/", "/human", "/community", "/llms.txt", "/v1/sample",
+    paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift",
+             "/community", "/llms.txt", "/v1/sample",
              "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
     urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
     return Response(
