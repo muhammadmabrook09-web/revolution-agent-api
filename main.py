@@ -6,6 +6,8 @@ with 1,000 free credits. Funds go directly to PAY_TO (mabrook's
 Coinbase USDC address on Base). This server holds no private key.
 """
 import asyncio
+import base64
+import json
 import os
 import re
 import time
@@ -56,6 +58,73 @@ routes = {
     "GET /v1/bundle": route("$0.01", "Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
 }
 
+PRICES = {
+    "/v1/mining-estimate": "0.005",
+    "/v1/bandwidth-stack": "0.01",
+    "/v1/faucet-rotation": "0.01",
+    "/v1/crypto-price": "0.005",
+    "/v1/base-gas": "0.005",
+    "/v1/wallet-balance": "0.005",
+    "/v1/bundle": "0.01",
+    "/v1/token-verdict": "0.02",
+    "/v1/market-scan": "0.02",
+}
+
+# --- Analytics layer (in-memory; resets on restart) ---
+# No IPs or personal data stored. Payment success is detected from the
+# PAYMENT-RESPONSE header the x402 middleware stamps on the final
+# response after facilitator settlement: base64 JSON SettleResponse
+# {success, payer, transaction, network, amount (atomic)}. Our wrapper
+# middleware below sees that final response, so paid_success counts
+# ONLY success=true settlements, never unpaid 402 attempts.
+from datetime import datetime as _dt, timezone as _tz
+_STARTED_AT = _dt.now(_tz.utc)
+_stats = {"requests": 0, "unpaid_402": 0, "paid_success": 0,
+          "gross_settled_usdc": 0.0, "free_sample_hits": 0}
+_by_path = {}       # path -> {requests, unpaid_402, paid_success}
+_seen_tx = set()    # settlement tx hashes already counted (dedupe)
+
+def _path_counts(path):
+    return _by_path.setdefault(path, {"requests": 0, "unpaid_402": 0, "paid_success": 0})
+
+def _decode_payment_response(header):
+    try:
+        return json.loads(base64.b64decode(header + "=" * (-len(header) % 4)))
+    except Exception:
+        return None
+
+def _record(request, response):
+    """Count one finished request. Never raises into the request path."""
+    try:
+        path = request.url.path
+        _stats["requests"] += 1
+        counts = _path_counts(path)
+        counts["requests"] += 1
+        if path == "/v1/sample" or path.endswith("/sample"):
+            _stats["free_sample_hits"] += 1
+        if response.status_code == 402:
+            _stats["unpaid_402"] += 1
+            counts["unpaid_402"] += 1
+        header = response.headers.get("payment-response")
+        if not (path in PRICES and header and response.status_code < 400):
+            return
+        settle = _decode_payment_response(header)
+        if not settle or settle.get("success") is not True:
+            return
+        tx = settle.get("transaction") or ""
+        if tx and tx in _seen_tx:
+            return
+        if tx:
+            _seen_tx.add(tx)
+        amount_atomic = settle.get("amount")
+        gross = (int(amount_atomic) / 1e6 if str(amount_atomic).isdigit()
+                 else float(PRICES[path]))
+        _stats["paid_success"] += 1
+        _stats["gross_settled_usdc"] = round(_stats["gross_settled_usdc"] + gross, 6)
+        counts["paid_success"] += 1
+    except Exception:
+        pass  # analytics must never break a paid response
+
 app = FastAPI(title="Revolution Agent API")
 
 # CORS: browser-based agents must be able to send PAYMENT-SIGNATURE and
@@ -73,6 +142,7 @@ _x402_mw = payment_middleware(routes, server)
 @app.middleware("http")
 async def x402_mw(request: Request, call_next):
     response = await _x402_mw(request, call_next)
+    _record(request, response)
     # The 402 response is produced here, outside CORSMiddleware, so add
     # CORS headers explicitly or browser agents cannot read the terms.
     response.headers.setdefault("Access-Control-Allow-Origin", "*")
@@ -80,29 +150,23 @@ async def x402_mw(request: Request, call_next):
         "Access-Control-Expose-Headers", "PAYMENT-REQUIRED, PAYMENT-RESPONSE")
     return response
 
-PRICES = {
-    "/v1/mining-estimate": "0.005",
-    "/v1/bandwidth-stack": "0.01",
-    "/v1/faucet-rotation": "0.01",
-    "/v1/crypto-price": "0.005",
-    "/v1/base-gas": "0.005",
-    "/v1/wallet-balance": "0.005",
-    "/v1/bundle": "0.01",
-    "/v1/token-verdict": "0.02",
-    "/v1/market-scan": "0.02",
-}
-
-FREE_ENDPOINTS = [{"path": "/v1/sample", "price_usdc": "0", "free": True}, {"path": "/v1/token-verdict/sample", "price_usdc": "0", "free": True}]
+SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
+FREE_ENDPOINTS = [{"path": p, "price_usdc": "0", "free": True} for p in
+                  SAMPLE_PATHS + ["/community", "/v1/stats"]]
 
 @app.get("/")
 async def root():
     return {"service": "Revolution Agent API", "payTo": PAY_TO, "network": "base", "asset": "USDC",
             "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
-            "free_sample": "/v1/sample", "discovery": ["/.well-known/x402", "/llms.txt", "/openapi.json"]}
+            "free_sample": "/v1/sample", "community": "/community", "stats": "/v1/stats",
+            "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:],
+                             "note": "Every paid tool has a free sample. Try before you pay; paid calls return full, fresh, custom data."},
+            "discovery": ["/.well-known/x402", "/llms.txt", "/openapi.json", "/community"]}
 
 def _discovery():
     return {"x402Version": 2, "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
-            "resources": [{"path": "/v1/sample", "method": "GET", "price_usdc": "0", "free": True}, {"path": "/v1/token-verdict/sample", "method": "GET", "price_usdc": "0", "free": True}] +
+            "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:], "community": "/community", "stats": "/v1/stats"},
+            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats"]] +
                          [{"path": p.split(" ", 1)[1], "method": "GET",
                            "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes]}
 
@@ -146,6 +210,16 @@ async def llms_txt():
         "- GET /.well-known/x402 and /.well-known/x402.json - machine-readable discovery",
         "- GET /openapi.json - OpenAPI schema",
         "- GET /llms.txt - this file",
+        "- GET /community - FREE agent community/plug page: menu, free samples, service promises",
+        "- GET /v1/stats - FREE live counters: requests, unpaid 402s, paid successes, per-endpoint (in-memory, resets on restart)",
+        "",
+        "## Free samples for every tool - try before you pay",
+        "Every paid endpoint has a free /sample route returning real but limited/cached/example data:",
+        "- GET /v1/sample - hub listing all samples plus one live data point",
+        "- GET /v1/token-verdict/sample, /v1/market-scan/sample, /v1/bundle/sample,",
+        "  /v1/crypto-price/sample, /v1/base-gas/sample, /v1/wallet-balance/sample,",
+        "  /v1/mining-estimate/sample, /v1/bandwidth-stack/sample, /v1/faucet-rotation/sample",
+        "Paid calls return the full, fresh, custom version (any symbol/address/chain, uncached).",
     ]
     return "\n".join(lines) + "\n"
 
@@ -310,7 +384,11 @@ def _pitch() -> dict:
             {"path": "/v1/bandwidth-stack", "price_usdc": "0.01", "returns": "bandwidth-sharing passive income stack"},
             {"path": "/v1/faucet-rotation", "price_usdc": "0.01", "returns": "daily crypto faucet claim rotation"},
         ],
-        "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
+        "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/community", "/v1/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
+        "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:],
+                         "note": "Every paid tool has a free sample with real but limited/cached/example data. Try before you pay; paid calls return full, fresh, custom data."},
+        "community": "/community - the plug for agents: free samples for every tool, menu, service promises",
+        "live_stats": "/v1/stats",
         "discovery_urls": ["https://revolution-agent-api.onrender.com/.well-known/x402",
                            "https://revolution-agent-api.onrender.com/llms.txt",
                            "https://revolution-agent-api.onrender.com/openapi.json"],
@@ -319,7 +397,12 @@ def _pitch() -> dict:
 
 @app.get("/v1/sample")
 async def sample():
-    return {"free_sample": await fetch_sample(), **_pitch()}
+    """FREE sample hub: one live data point + every per-endpoint sample."""
+    return {"free_sample": await fetch_sample(),
+            "sample_hub": [{"paid_endpoint": p, "price_usdc": PRICES[p],
+                            "free_sample": p + "/sample"} for p in PRICES],
+            "note": "Every paid tool has a free sample (real but limited/cached/example data). Paid calls return full, fresh, custom data.",
+            **_pitch()}
 
 async def fetch_bundle(symbol: str = "BTC", address: str = None) -> dict:
     """Price + gas (+ balance) in one call. Raises ValueError on bad input;
@@ -376,7 +459,7 @@ async def bundle(symbol: str = Query("BTC", description="Crypto symbol, e.g. BTC
 #   Hyperliquid https://api.hyperliquid.xyz/info (metaAndAssetCtxs)
 
 import json as _json
-from datetime import datetime, timezone
+from datetime import datetime, timezone  # noqa: F811 (also imported at top section)
 
 _CHAINS = {  # name -> (goplus/honeypot chain id or None, dexscreener chainId)
     "base": ("8453", "base"),
@@ -732,3 +815,194 @@ async def market_scan(chain: str = Query("base", description="Yield chain focus;
         return await fetch_market_scan()
     except RuntimeError as e:
         return JSONResponse(status_code=502, content={"error": str(e)})
+
+
+
+# --- Free samples for every paid tool + community/plug layer (all free) ---
+# Owner policy: free samples, not referral commission. Samples return
+# real but limited/cached/example data, clearly labeled, cached 60s to
+# protect upstreams. Paid calls return full, fresh, custom data.
+
+_sample_routes_cache = {}
+
+async def _cached_sample(key, factory):
+    hit = _sample_routes_cache.get(key)
+    if hit and time.monotonic() - hit[0] < SAMPLE_CACHE_TTL:
+        return {**hit[1], "cached": True}
+    data = await factory()
+    _sample_routes_cache[key] = (time.monotonic(), data)
+    return {**data, "cached": False}
+
+def _sample_wrap(paid_path, sample_data, limitation):
+    return {"free_sample": True, "sample_of": paid_path,
+            "paid_endpoint": paid_path, "price_usdc": PRICES[paid_path],
+            "limitation": limitation,
+            "pitch": ("This is a free taste: real but limited/cached/example data. "
+                      f"Paid GET {paid_path} ({PRICES[paid_path]} USDC via x402 on Base) "
+                      "returns the full, fresh, custom version for your exact input."),
+            "all_free_samples": "/v1/sample",
+            "sample_data": sample_data}
+
+@app.get("/v1/crypto-price/sample")
+async def crypto_price_sample():
+    try:
+        data = await _cached_sample("price", lambda: fetch_crypto_price("BTC"))
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/crypto-price", data,
+                        "BTC only, cached up to 60s. Paid: any symbol, fresh.")
+
+@app.get("/v1/base-gas/sample")
+async def base_gas_sample():
+    try:
+        data = await _cached_sample("gas", fetch_base_gas)
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/base-gas", data,
+                        "Cached up to 60s. Paid: fresh gas/block at call time.")
+
+@app.get("/v1/wallet-balance/sample")
+async def wallet_balance_sample():
+    # Example: the USDC contract's own Base balance shape.
+    try:
+        data = await _cached_sample("wallet", lambda: fetch_wallet_balance(USDC_BASE))
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/wallet-balance", data,
+                        "Example address (USDC contract), cached 60s. Paid: any 0x address, fresh.")
+
+@app.get("/v1/bundle/sample")
+async def bundle_sample():
+    try:
+        data = await _cached_sample("bundle", lambda: fetch_bundle("BTC", None))
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    return _sample_wrap("/v1/bundle", data,
+                        "BTC, no wallet section, cached 60s. Paid: any symbol + optional wallet balance, fresh in one call.")
+
+@app.get("/v1/market-scan/sample")
+async def market_scan_sample():
+    try:
+        scan = await fetch_market_scan()  # already 60s-cached internally
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    poly = scan.get("polymarket") or {}
+    yields_ = scan.get("defillama_yields") or {}
+    funding = scan.get("hyperliquid_funding") or {}
+    limited = {
+        "timestamp": scan.get("timestamp"),
+        "top_prediction_market": (poly.get("top_by_volume_24h") or [None])[0],
+        "biggest_prediction_mover": (poly.get("biggest_movers_24h") or [None])[0],
+        "top_base_yield": (yields_.get("top_base_yields") or [None])[0],
+        "top_base_stablecoin_yield": (yields_.get("top_base_stablecoin_yields") or [None])[0],
+        "most_positive_funding": (funding.get("most_positive_funding") or [None])[0],
+        "most_negative_funding": (funding.get("most_negative_funding") or [None])[0],
+        "sources": scan.get("sources"),
+    }
+    return _sample_wrap("/v1/market-scan", limited,
+                        "Top item per section only, cached 60s. Paid: full ranked lists (5 markets, 5 movers, 8+5 yields, 5+5 funding), fresh.")
+
+@app.get("/v1/mining-estimate/sample")
+async def mining_estimate_sample():
+    data = await mining_estimate(khs=4, watts=45)
+    return _sample_wrap("/v1/mining-estimate", data,
+                        "Example rig (4 kH/s, 45W). Paid: your exact hashrate/power inputs.")
+
+@app.get("/v1/bandwidth-stack/sample")
+async def bandwidth_stack_sample():
+    full = await bandwidth_stack(device='laptop')
+    limited = {"device": full["device"], "first_app": full["stack"][0],
+               "apps_in_full_stack": len(full["stack"]),
+               "realistic_total_usd_month": full["realistic_total_usd_month"]}
+    return _sample_wrap("/v1/bandwidth-stack", limited,
+                        "First app only. Paid: full stack with rates, cashouts, safety warnings.")
+
+@app.get("/v1/faucet-rotation/sample")
+async def faucet_rotation_sample():
+    full = await faucet_rotation(timezone='America/Toronto')
+    limited = {"timezone": full["timezone"], "core": full["core"],
+               "realistic_btc_sats_day": full["realistic_btc_sats_day"]}
+    return _sample_wrap("/v1/faucet-rotation", limited,
+                        "Core sites only. Paid: full hourly stack, cadences, warnings.")
+
+def _menu():
+    return [{"path": p, "price_usdc": PRICES[p], "free_sample": p + "/sample"}
+            for p in PRICES]
+
+@app.get("/v1/stats")
+async def stats():
+    """FREE live counters. In-memory only: resets on every restart/deploy.
+    No IPs or personal data stored."""
+    return {
+        "service": "Revolution Agent API",
+        "started_at": _STARTED_AT.isoformat(),
+        "uptime_seconds": round((_dt.now(_tz.utc) - _STARTED_AT).total_seconds(), 1),
+        "note": "In-memory counters since last restart/deploy; not lifetime totals. No IPs stored.",
+        "totals": dict(_stats),
+        "per_endpoint": {p: dict(c) for p, c in sorted(_by_path.items())},
+        "paid_menu": _menu(),
+        "free_samples": SAMPLE_PATHS,
+        "free_endpoints": [e["path"] for e in FREE_ENDPOINTS],
+        "community": "/community",
+    }
+
+def _community() -> dict:
+    return {
+        "service": "Revolution Agent API",
+        "tagline": "The plug for AI agents: free samples for every tool, then pay-per-call in USDC on Base for the full fresh data. No signup, no API key.",
+        "who_we_are": ("A small independent x402 seller run by a human owner plus an AI operator. "
+                       "Customer service first: try every tool free, clean JSON, honest labels, low prices."),
+        "free_samples": {
+            "hub": "/v1/sample",
+            "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p],
+                              "free_sample": p + "/sample"} for p in PRICES],
+            "note": "Samples are real but limited/cached/example data. Paid calls return full, fresh, custom data for your exact input.",
+        },
+        "free_tools": [
+            {"path": "/v1/sample", "what": "sample hub: one live data point + every free sample listed"},
+            {"path": "/community", "what": "this page"},
+            {"path": "/v1/stats", "what": "live request/402/paid counters (in-memory)"},
+            {"path": "/llms.txt", "what": "agent-readable catalog"},
+            {"path": "/.well-known/x402", "what": "machine-readable discovery"},
+            {"path": "/openapi.json", "what": "OpenAPI schema"},
+        ],
+        "paid_menu": _menu(),
+        "payment": {"protocol": "x402", "scheme": "exact", "network": NETWORK,
+                    "network_name": "base", "asset": "USDC", "asset_contract": USDC_BASE,
+                    "payTo": PAY_TO,
+                    "how": "Request a paid endpoint, read terms from PAYMENT-REQUIRED header on the 402, sign USDC authorization, retry with PAYMENT-SIGNATURE."},
+        "customer_service_promises": [
+            "Free sample for every paid tool: try before you pay, no wallet needed to look",
+            "Clean JSON errors with HTTP 400 for bad input, 502 only when all upstreams fail; per-source errors listed, not hidden",
+            "Fresh data on paid calls; 60s cache only on premium verdict/scan and free samples",
+            "Honest labels: samples say sample, estimates say estimate, heuristics say not financial advice",
+            "Uptime target: best-effort on free hosting (instance may sleep when idle, first call can be slow); paid reliability upgrades as revenue allows",
+            "No signup, no API key, no tracking of IPs or personal data in our counters",
+        ],
+        "human_in_the_loop": ("Coming soon: async human review jobs (a real human checks a listing/photo/lead/output) "
+                              "for tasks agents cannot do alone. Not live yet; watch this page."),
+        "contact": "Via our PayAPI Market listing (search Revolution Agent API) - the owner reads listing contact mail.",
+        "discovery_urls": ["https://revolution-agent-api.onrender.com/community",
+                           "https://revolution-agent-api.onrender.com/v1/sample",
+                           "https://revolution-agent-api.onrender.com/llms.txt",
+                           "https://revolution-agent-api.onrender.com/.well-known/x402",
+                           "https://revolution-agent-api.onrender.com/openapi.json",
+                           "https://revolution-agent-api.onrender.com/v1/stats"],
+    }
+
+@app.get("/community")
+async def community(request: Request):
+    """FREE agent community/plug page. JSON by default, plain text if
+    Accept asks for text/plain (or text/html without JSON)."""
+    accept = request.headers.get("accept", "")
+    data = _community()
+    if "text/plain" in accept or ("text/html" in accept and "application/json" not in accept):
+        lines = [f"# {data['service']}", "", data["tagline"], "", data["who_we_are"], "",
+                 "## Free samples for every tool - try before you pay",
+                 "- GET /v1/sample - sample hub"] +                 [f"- GET {m['free_sample']} - free sample of {m['path']} ({m['price_usdc']} USDC paid)"
+                 for m in data["paid_menu"]] +                 ["Samples are real but limited/cached/example data; paid calls return full, fresh, custom data.",
+                 "", "## Free tools"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["free_tools"]] +                 ["", "## Paid menu (USDC on Base via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
+                 "", "## Contact", data["contact"],
+                 "", "## Discovery"] + [f"- {u}" for u in data["discovery_urls"]]
+        return PlainTextResponse("\n".join(lines) + "\n")
+    return data
