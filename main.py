@@ -116,6 +116,11 @@ _BAZAAR_META = {
     "/v1/text-verdict": ({"text": "Great product, fast and reliable"}, ["text"], {"sentiment": "positive", "score": 0.8, "keywords": []}, ["text", "sentiment", "keywords", "readability"]),
     "/v1/model-quote": ({"task": "chat", "input_tokens": 10000, "output_tokens": 2000}, [], {"cheapest": {}, "quotes": []}, ["llm", "model-router", "cost", "quote"]),
     "/v1/lp-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"verdict": "caution", "score": 70, "carry_apy_est_pct": 5.0}, ["defi", "liquidity-pool", "yield", "lp"]),
+    "/v1/jobs/research": ({"topic": "x402 agent payment market size", "items": 3}, ["topic"], {"job_id": "job_...", "status": "queued", "eta_minutes": 60}, ["research", "jobs", "premium"]),
+    "/v1/jobs/code-review": ({"repo_url": "https://github.com/example/project", "focus": "security"}, ["repo_url"], {"job_id": "job_...", "status": "queued", "eta_minutes": 240}, ["code-review", "jobs", "premium"]),
+    "/v1/jobs/human-desk": ({"task": "Complete owner verification step", "url": "https://example.com", "own_account": "true"}, ["task", "url", "own_account"], {"job_id": "job_...", "status": "needs_owner_action"}, ["human-in-the-loop", "browser", "jobs", "premium"]),
+    "/v1/agent-audit": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "verdict": "ready"}, ["agent", "audit", "x402", "mcp", "a2a"]),
+    "/v1/token-dossier": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "solid", "score": 100}, ["token", "dossier", "risk", "premium"]),
     "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust"]),
 }
 
@@ -132,7 +137,7 @@ def _bazaar_extension(path):
         input_schema={"properties": props, "required": required},
         output=_BazaarOutput(example=dict(output_example)))
 
-def route(price, description, path=None):
+def route(price, description, path=None, bazaar=True):
     if "30% below" not in description:
         description = description.rstrip() + f" Priced {price}, exactly 30% below market."
     accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
@@ -146,7 +151,7 @@ def route(price, description, path=None):
         mime_type="application/json",
         service_name="Revolution Agent API",
         tags=list(meta[3]),
-        extensions=_bazaar_extension(path) if path else None,
+        extensions=_bazaar_extension(path) if (path and bazaar) else None,
     )
 
 routes = {
@@ -174,6 +179,14 @@ routes = {
     "GET /v1/text-verdict": route("$0.0035", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
     "GET /v1/model-quote": route("$0.0007", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
     "GET /v1/lp-verdict": route("$0.014", path="/v1/lp-verdict", description="LP pool score + carry verdict: top pool liquidity, volume/liquidity, estimated fee carry APY, pool age, buy/sell flow, DefiLlama yield match, 0-100 score, enter/caution/avoid. Chains: base, ethereum, bsc, solana. No free samples."),
+    "GET /v1/jobs/research": route("$3.50", path="/v1/jobs/research", description="Premium async source-cited research brief job, 30% below the $5 market price ($3.50): topic + up to 3 items, every figure source-cited, honest 60-minute delivery, returns job_id + capability token to poll /v1/jobs/{id}. Refused before payment if out of scope. No free samples."),
+    "POST /v1/jobs/research": route("$3.50", path="/v1/jobs/research", bazaar=False, description="Premium async source-cited research brief job, 30% below the $5 market price ($3.50). No free samples."),
+    "GET /v1/jobs/code-review": route("$3.50", path="/v1/jobs/code-review", description="Premium async code review job, 30% below the $5 market price ($3.50): public repo only, findings with file:line, severity and suggested patch, returns job_id + capability token to poll. No private repos/secrets. No free samples."),
+    "POST /v1/jobs/code-review": route("$3.50", path="/v1/jobs/code-review", bazaar=False, description="Premium async code review job, 30% below the $5 market price ($3.50), public repo only. No free samples."),
+    "GET /v1/jobs/human-desk": route("$2.10", path="/v1/jobs/human-desk", description="Premium human+browser task desk job, 30% below the $3 market price ($2.10): legitimate human verification/completion on the owner's OWN account only, ToS-checked, owner does login/OTP/payment via takeover, returns job_id in needs_owner_action state. No captcha farms, fake accounts/reviews, impersonation or ToS evasion. No free samples."),
+    "POST /v1/jobs/human-desk": route("$2.10", path="/v1/jobs/human-desk", bazaar=False, description="Premium human+browser task desk job, 30% below the $3 market price ($2.10), owner own-account only. No free samples."),
+    "GET /v1/agent-audit": route("$0.70", path="/v1/agent-audit", description="Agent readiness audit, 30% below the $1 market price ($0.70): instant automated x402/MCP/A2A/llms.txt/OpenAPI/agent-card checks on a public https agent/API URL, score/grade, broken-listing findings, prioritized fixes. No free samples."),
+    "GET /v1/token-dossier": route("$3.50", path="/v1/token-dossier", description="Premium token deep dossier, 30% below the $5 market price ($3.50): safety verdict + exitability at your size + owner powers (mint/blacklist/proxy/pause), holder/liquidity concentration, verdict and what would change it. Instant automated dossier. Not financial advice. No free samples."),
     "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
 }
 
@@ -203,6 +216,11 @@ PRICES = {
     "/v1/text-verdict": "0.0035",
     "/v1/model-quote": "0.0007",
     "/v1/lp-verdict": "0.014",
+    "/v1/jobs/research": "3.50",
+    "/v1/jobs/code-review": "3.50",
+    "/v1/jobs/human-desk": "2.10",
+    "/v1/agent-audit": "0.70",
+    "/v1/token-dossier": "3.50",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -357,10 +375,24 @@ async def x402_mw(request: Request, call_next):
                    "/v1/utility": "_validate_utility_params",
                    "/v1/text-verdict": "_validate_text_params",
                    "/v1/model-quote": "_validate_model_quote_params",
-                   "/v1/lp-verdict": "_validate_lp_params"}
+                   "/v1/lp-verdict": "_validate_lp_params",
+                   "/v1/jobs/research": "_validate_research_job_params",
+                   "/v1/jobs/code-review": "_validate_code_review_job_params",
+                   "/v1/jobs/human-desk": "_validate_human_desk_job_params",
+                   "/v1/agent-audit": "_validate_agent_audit_params",
+                   "/v1/token-dossier": "_validate_token_dossier_params"}
     _skip = ("ref",) if request.url.path == "/v1/sanctions-check" else ("ref", "wallet")
     _meaningful = {k: v for k, v in request.query_params.items()
                    if k not in _skip}
+    if request.method == "POST" and request.url.path.startswith("/v1/jobs/"):
+        try:
+            _body = await request.json()
+            if isinstance(_body, dict):
+                for _k, _v in _body.items():
+                    if _k not in _skip and _v is not None:
+                        _meaningful.setdefault(_k, _v)
+        except Exception:
+            pass
     if _meaningful and request.url.path in _validators and _validators[request.url.path] in globals():
         _err = globals()[_validators[request.url.path]](dict(request.query_params))
         if _err:
@@ -379,7 +411,7 @@ async def x402_mw(request: Request, call_next):
 
 SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
 DISCOVERY_ENDPOINTS = [{"path": p, "price_usdc": "0", "discovery": True} for p in
-                  ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/v1/wishlist", "/v1/wishlist/board", "/llms.txt", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402-service.json", "/openapi.json"]]
+                  ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/v1/wishlist", "/v1/wishlist/board", "/v1/jobs/quote", "/llms.txt", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402-service.json", "/openapi.json"]]
 FREE_ENDPOINTS = DISCOVERY_ENDPOINTS  # legacy name; metadata only, no data
 
 @app.get("/")
@@ -402,11 +434,11 @@ async def root(request: Request):
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
             "agent_language": ["/mcp", "/.well-known/agent-card.json", "/llms.txt", "/openapi.json"],
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES],
-                             "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-0.014."},
+                             "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-3.50."},
             "discovery": ["/.well-known/x402", "/.well-known/agent-card.json", "/mcp", "/llms.txt", "/openapi.json", "/community"]}
 
 def _discovery():
-    return {"x402Version": 2, "price_range_usdc": "0.0007-0.014", "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
+    return {"x402Version": 2, "price_range_usdc": "0.0007-3.50", "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
             "payment": _payment_block(),
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
@@ -606,7 +638,7 @@ def _pitch() -> dict:
         "discovery_endpoints": ["/v1/sample", "/community", "/v1/stats", "/v1/feedback", "/v1/feedback/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
         "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "No credits for feedback. Tell us preferred payment, max price, and what is missing."},
         "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES],
-                         "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-0.014."},
+                         "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-3.50."},
         "community": "/community - the plug for agents: price menu, service promises, no free samples",
         "live_stats": "/v1/stats",
         "discovery_urls": ["https://revolution-agent-api.onrender.com/.well-known/x402",
@@ -619,7 +651,7 @@ def _pitch() -> dict:
 async def sample():
     """Price menu only (metadata). No free data: every tool is pay-per-call."""
     return {"service": "Revolution Agent API - price menu",
-            "note": "No free samples. Every tool exactly 30% below market. Prices $0.0007-0.014 USDC per call via x402 on Base or Solana. Pay the paid_endpoint for full fresh data.",
+            "note": "No free samples. Every tool exactly 30% below market. Prices $0.0007-3.50 USDC per call via x402 on Base or Solana. Pay the paid_endpoint for full fresh data.",
             "price_menu": [{"paid_endpoint": p, "price_usdc": PRICES[p],
                             "pay_link": p} for p in PRICES],
             "payment": _payment_block(),
@@ -2656,7 +2688,7 @@ def compute_trade_ticket(symbol, direction, entry, stop, target, account_usd,
         f"{symbol}|{direction}|{entry}|{stop}|{target}|{account_usd}|{risk_pct}".encode()
     ).hexdigest()[:12]
     return {
-        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-0.014",
+        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-3.50",
         "symbol": symbol, "direction": direction,
         "entry": entry, "stop": stop, "target": target,
         "live_price": live_price, "entry_vs_market_pct": entry_vs_market_pct,
@@ -2809,7 +2841,7 @@ async def trade_ticket_sample():
 async def trade_desk():
     """Revolution Trade Desk menu (metadata only)."""
     return {
-        "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-0.014",
+        "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-3.50",
         "what": ("A trading form for agents: submit a paper trade idea, get it graded "
                  "before you risk anything. Signals to find ideas, ticket checker to "
                  "size and vet them, token verdict to avoid scams."),
@@ -3096,12 +3128,12 @@ def _community() -> dict:
         "service": "Revolution Agent API",
         "tagline": "The plug for AI agents: pay-per-call, no free samples, in USDC on Base or Solana for the full fresh data. No signup, no API key.",
         "who_we_are": ("A small independent x402 seller run by a human owner plus an AI operator. "
-                       "Customer service first: clean JSON, pay per call $0.0007-0.014, honest labels, low prices."),
+                       "Customer service first: clean JSON, pay per call $0.0007-3.50, honest labels, low prices."),
         "price_menu": {
             "hub": "/v1/sample", "note": "price menu only, no free samples",
             "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p],
                               "pay_link": p + "/sample"} for p in PRICES],
-            "note": "No free samples. Paid calls return full, fresh, custom data for your exact input, $0.0007-0.014 USDC via x402 on Base or Solana.",
+            "note": "No free samples. Paid calls return full, fresh, custom data for your exact input, $0.0007-3.50 USDC via x402 on Base or Solana.",
         },
         "discovery_tools": [
             {"path": "/v1/sample", "what": "price menu only (metadata, no data)"},
@@ -3149,7 +3181,7 @@ def _community() -> dict:
         },
         "payment": _payment_block(),
         "customer_service_promises": [
-            "No free samples: pay per call $0.0007-0.014, 30% below market prices",
+            "No free samples: pay per call $0.0007-3.50, 30% below market prices",
             "Clean JSON errors with HTTP 400 for bad input, 502 only when all upstreams fail; per-source errors listed, not hidden",
             "Fresh data on paid calls; 60s cache only on premium verdict/scan",
             "Honest labels: samples say sample, estimates say estimate, heuristics say not financial advice",
@@ -3544,6 +3576,412 @@ async def lp_verdict(chain: str = Query("base", description="base/ethereum/bsc/s
             "disclaimer": "Pool score/carry estimate only; impermanent loss and token risk not included. Not financial advice."}
 
 
+
+# --- Premium agent-for-agent shelf (30% below market, no free samples) ---
+# Async outcome jobs + instant audit/dossier. Jobs are in-memory with a
+# capability token (only its SHA-256 hash is stored); they reset on
+# restart/deploy - stated honestly in every job response. Quote returns
+# price/scope metadata only, never data.
+import hashlib as _job_hashlib
+import secrets as _job_secrets
+import uuid as _job_uuid
+from datetime import datetime as _job_dt, timezone as _job_tz, timedelta as _job_td
+
+_JOB_SERVICES = {
+    "research": {"path": "/v1/jobs/research", "price_usdc": "3.50",
+                 "market_price_usd": 5.00, "eta_minutes": 60,
+                 "scope": "Source-cited research brief, topic + up to 3 items, source URL per figure, confidence/gaps. Delivery target 60 minutes."},
+    "code-review": {"path": "/v1/jobs/code-review", "price_usdc": "3.50",
+                    "market_price_usd": 5.00, "eta_minutes": 240,
+                    "scope": "Public-repo code review: findings file:line, severity, suggested patch. Delivery target 4 hours. Public repos only."},
+    "human-desk": {"path": "/v1/jobs/human-desk", "price_usdc": "2.10",
+                   "market_price_usd": 3.00, "eta_minutes": 120,
+                   "scope": "Human+browser completion on owner's OWN account only, ToS-checked; owner does login/OTP/payment via takeover. Starts in needs_owner_action."},
+}
+_jobs = {}          # job_id -> job dict (token hash only, never raw token)
+_job_idempotency = {}  # (service, idempotency_key) -> job_id
+_JOB_TTL_DAYS = 7
+_JOB_REFUSAL_TERMS = ("captcha farm", "solve captcha", "fake review",
+                      "fake account", "impersonat", "bypass", "evade",
+                      "geo-spoof", "vpn around", "password", "seed phrase",
+                      "private key", "otp code", "one-time code",
+                      "gamble for", "trade for me", "other people's money",
+                      "others' money", "credential stuffing")
+
+def _job_now():
+    return _job_dt.now(_job_tz.utc)
+
+def _validate_idempotency(q):
+    k = str(q.get("idempotency_key") or "")
+    return "idempotency_key max 128 chars" if len(k) > 128 else None
+
+def _validate_research_job_params(q):
+    topic = str(q.get("topic") or "").strip()
+    if len(topic) < 3 or len(topic) > 500:
+        return "topic is required (3-500 chars)"
+    items = q.get("items", 3)
+    if isinstance(items, (list, tuple)):
+        n = len(items)
+    elif isinstance(items, str) and "," in items:
+        n = len([x for x in items.split(",") if x.strip()])
+    else:
+        try:
+            n = int(float(items))
+        except Exception:
+            return "items must be a count 1-3 or comma-separated list"
+    if n < 1 or n > 3:
+        return "items must be 1-3 for the $3.50 standard brief"
+    return _validate_idempotency(q)
+
+def _validate_code_review_job_params(q):
+    url = str(q.get("repo_url") or "").strip()
+    err = _validate_preflight_params({"url": url})
+    if err:
+        return "repo_url: " + err
+    host = (_urlparse(url).hostname or "").lower()
+    if host not in ("github.com", "www.github.com", "gitlab.com",
+                    "bitbucket.org", "codeberg.org"):
+        return "repo_url must be a public repo on github/gitlab/bitbucket/codeberg"
+    if len(str(q.get("focus") or "")) > 500:
+        return "focus max 500 chars"
+    return _validate_idempotency(q)
+
+def _validate_human_desk_job_params(q):
+    task = str(q.get("task") or "").strip()
+    if len(task) < 3 or len(task) > 1000:
+        return "task is required (3-1000 chars)"
+    err = _validate_preflight_params({"url": str(q.get("url") or "").strip()})
+    if err:
+        return "url: " + err
+    if str(q.get("own_account")).strip().lower() not in ("true", "1", "yes"):
+        return "own_account must be true: human desk is owner's own account only"
+    low = task.lower()
+    for term in _JOB_REFUSAL_TERMS:
+        if term in low:
+            return f"refused: human desk does not do '{term}' work (no captcha farms/fake engagement/impersonation/ToS evasion/credential handling)"
+    return _validate_idempotency(q)
+
+def _validate_agent_audit_params(q):
+    return _validate_preflight_params({"url": str(q.get("url") or "").strip()})
+
+def _validate_token_dossier_params(q):
+    chain = str(q.get("chain") or "base").strip().lower()
+    if chain not in ("base", "ethereum", "bsc", "solana"):
+        return "chain must be base, ethereum, bsc, or solana"
+    address = str(q.get("address") or "").strip()
+    if chain == "solana":
+        if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", address):
+            return "address must be a Solana base58 mint"
+    elif not re.fullmatch(r"0x[0-9a-fA-F]{40}", address):
+        return "address must be a 0x EVM contract address"
+    try:
+        amount = float(q.get("amount_usd", 1000))
+    except Exception:
+        return "amount_usd must be a number"
+    if amount <= 0 or amount > 10_000_000:
+        return "amount_usd must be >0 and <=10000000"
+    return None
+
+def _create_job(service, params):
+    """Create (or idempotently return) a premium job. Direct-testable;
+    called only after x402 payment middleware has settled."""
+    spec = _JOB_SERVICES[service]
+    idem = str(params.get("idempotency_key") or "").strip()
+    if idem and (service, idem) in _job_idempotency:
+        job = _jobs[_job_idempotency[(service, idem)]]
+        return {**_job_public(job), "idempotent_replay": True,
+                "note": "Same idempotency_key: existing job returned, no duplicate work created. Poll with your original capability token."}
+    job_id = "job_" + _job_uuid.uuid4().hex[:20]
+    token = _job_secrets.token_urlsafe(32)
+    now = _job_now()
+    status = "needs_owner_action" if service == "human-desk" else "queued"
+    job = {
+        "job_id": job_id, "service": service, "status": status,
+        "price_usdc": spec["price_usdc"],
+        "market_price_usd": spec["market_price_usd"],
+        "discount": "30% below market",
+        "eta_minutes": spec["eta_minutes"],
+        "created_at": now.isoformat(),
+        "expires_at": (now + _job_td(days=_JOB_TTL_DAYS)).isoformat(),
+        "params": {k: v for k, v in params.items()
+                   if k != "idempotency_key" and v is not None},
+        "result": None,
+        "token_hash": _job_hashlib.sha256(token.encode()).hexdigest(),
+    }
+    _jobs[job_id] = job
+    if idem:
+        _job_idempotency[(service, idem)] = job_id
+    return {**_job_public(job), "capability_token": token,
+            "poll_url": f"{BASE_URL}/v1/jobs/{job_id}",
+            "poll_how": "GET poll_url with ?token=CAPABILITY_TOKEN or Authorization: Bearer CAPABILITY_TOKEN",
+            "fulfilment": ("Queued for Revolution fulfilment. Research briefs require sources for every figure; "
+                           "if sources are insufficient we say so instead of inventing." if service == "research"
+                           else "Queued for Revolution fulfilment; result appears here when done." if service == "code-review"
+                           else "Needs owner action: owner completes login/OTP/payment themselves via takeover; human desk never handles credentials."),
+            "persistence_note": "Jobs are stored in-memory and reset on restart/deploy; save your job_id + capability token. Retention 7 days.",
+            "refund_policy": "x402 exact settles on-chain and cannot be auto-refunded; failed/refused-after-payment jobs get free retry/credit or manual refund within 7 days if we cannot deliver."}
+
+def _job_public(job):
+    expired = _job_now().isoformat() > job["expires_at"]
+    return {"job_id": job["job_id"], "service": job["service"],
+            "status": "expired" if expired and job["status"] not in ("done",) else job["status"],
+            "price_usdc": job["price_usdc"],
+            "market_price_usd": job["market_price_usd"],
+            "discount": job["discount"], "eta_minutes": job["eta_minutes"],
+            "created_at": job["created_at"], "expires_at": job["expires_at"],
+            "params": job["params"], "result": job["result"]}
+
+async def _job_params(request, query_params):
+    params = {k: v for k, v in query_params.items() if v is not None}
+    if request.method == "POST":
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                for k, v in body.items():
+                    params.setdefault(k, v)
+        except Exception:
+            pass
+    return params
+
+@app.get("/v1/jobs/quote")
+@app.post("/v1/jobs/quote")
+async def jobs_quote(request: Request,
+                     service: str = Query("research", description="research, code-review, or human-desk"),
+                     topic: str = Query(None), items: str = Query(None),
+                     repo_url: str = Query(None), focus: str = Query(None),
+                     task: str = Query(None), url: str = Query(None),
+                     own_account: str = Query(None)):
+    """Free quote: price/scope/ETA/refusal metadata only, no data."""
+    params = await _job_params(request, {"service": service, "topic": topic,
+        "items": items, "repo_url": repo_url, "focus": focus, "task": task,
+        "url": url, "own_account": own_account})
+    svc = str(params.get("service") or "research").strip().lower()
+    if svc not in _JOB_SERVICES:
+        return JSONResponse(status_code=400, content={
+            "error": "service must be research, code-review, or human-desk",
+            "services": {k: {"price_usdc": v["price_usdc"], "scope": v["scope"],
+                             "eta_minutes": v["eta_minutes"]}
+                         for k, v in _JOB_SERVICES.items()}})
+    validators = {"research": _validate_research_job_params,
+                  "code-review": _validate_code_review_job_params,
+                  "human-desk": _validate_human_desk_job_params}
+    meaningful = {k: v for k, v in params.items() if k != "service" and v is not None}
+    err = validators[svc](params) if meaningful else None
+    spec = _JOB_SERVICES[svc]
+    return {"service": svc, "accepted": err is None, "refusal_reason": err,
+            "price_usdc": spec["price_usdc"],
+            "market_price_usd": spec["market_price_usd"],
+            "discount": "30% below market", "eta_minutes": spec["eta_minutes"],
+            "scope": spec["scope"], "paid_endpoint": BASE_URL + spec["path"],
+            "how_to_order": f"GET or POST {spec['path']} with your params, pay ${spec['price_usdc']} USDC via x402 (Base or Solana), receive job_id + capability token, poll /v1/jobs/{{id}}.",
+            "note": "Quote is metadata only. No free samples, no free data."}
+
+@app.get("/v1/jobs/research")
+@app.post("/v1/jobs/research")
+async def jobs_research(request: Request,
+                        topic: str = Query(None, description="Research topic/question"),
+                        items: str = Query(None, description="Items 1-3"),
+                        idempotency_key: str = Query(None)):
+    """PAID $3.50 research brief job (30% below $5 market)."""
+    params = await _job_params(request, {"topic": topic, "items": items,
+                                         "idempotency_key": idempotency_key})
+    err = _validate_research_job_params(params)
+    if err:
+        return JSONResponse(status_code=400, content={"error": err})
+    return JSONResponse(_create_job("research", params), status_code=202)
+
+@app.get("/v1/jobs/code-review")
+@app.post("/v1/jobs/code-review")
+async def jobs_code_review(request: Request,
+                           repo_url: str = Query(None, description="Public repo URL"),
+                           focus: str = Query(None, description="Review focus"),
+                           idempotency_key: str = Query(None)):
+    """PAID $3.50 code review job (30% below $5 market), public repo only."""
+    params = await _job_params(request, {"repo_url": repo_url, "focus": focus,
+                                         "idempotency_key": idempotency_key})
+    err = _validate_code_review_job_params(params)
+    if err:
+        return JSONResponse(status_code=400, content={"error": err})
+    return JSONResponse(_create_job("code-review", params), status_code=202)
+
+@app.get("/v1/jobs/human-desk")
+@app.post("/v1/jobs/human-desk")
+async def jobs_human_desk(request: Request,
+                          task: str = Query(None, description="Task to complete"),
+                          url: str = Query(None, description="Site URL"),
+                          own_account: str = Query(None, description="Must be true"),
+                          idempotency_key: str = Query(None)):
+    """PAID $2.10 human desk job (30% below $3 market), own account only."""
+    params = await _job_params(request, {"task": task, "url": url,
+        "own_account": own_account, "idempotency_key": idempotency_key})
+    err = _validate_human_desk_job_params(params)
+    if err:
+        return JSONResponse(status_code=400, content={"error": err})
+    return JSONResponse(_create_job("human-desk", params), status_code=202)
+
+@app.get("/v1/jobs/{job_id}")
+async def jobs_poll(job_id: str, request: Request,
+                    token: str = Query(None, description="Capability token")):
+    """Poll a paid job with its capability token. No token, no data."""
+    job = _jobs.get(job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"error": "job not found (jobs reset on restart/deploy)"})
+    auth = request.headers.get("authorization", "")
+    supplied = token or (auth[7:].strip() if auth.lower().startswith("bearer ") else "")
+    if not supplied or _job_hashlib.sha256(supplied.encode()).hexdigest() != job["token_hash"]:
+        return JSONResponse(status_code=403, content={
+            "error": "capability token required (?token= or Authorization: Bearer)"})
+    return _job_public(job)
+
+async def fetch_agent_audit(url):
+    err = _validate_agent_audit_params({"url": url})
+    if err:
+        raise ValueError(err)
+    url = url.strip().rstrip("/")
+    p = _urlparse(url)
+    origin = f"https://{p.netloc}"
+    checks_spec = [
+        ("agent_card", origin + "/.well-known/agent-card.json", (200,)),
+        ("llms_txt", origin + "/llms.txt", (200,)),
+        ("openapi", origin + "/openapi.json", (200,)),
+        ("x402_discovery", origin + "/.well-known/x402", (200,)),
+        ("service_manifest", origin + "/.well-known/x402-service.json", (200,)),
+        ("mcp_endpoint", origin + "/mcp", (200, 405)),
+        ("price_menu", origin + "/v1/sample", (200, 402)),
+        ("community", origin + "/community", (200,)),
+    ]
+    async def one(name, u, ok_statuses):
+        try:
+            status, headers, body = await _probe_url(u, max_bytes=16384)
+            return {"check": name, "url": u, "status": status,
+                    "ok": status in ok_statuses,
+                    "detail": f"HTTP {status}" + ("" if status in ok_statuses else f", expected {'/'.join(map(str, ok_statuses))}")}
+        except Exception as e:
+            return {"check": name, "url": u, "status": None, "ok": False,
+                    "detail": str(e)[:160]}
+    checks = list(await asyncio.gather(
+        *[one(n, u, ok) for n, u, ok in checks_spec]))
+    # x402 terms check on the audited URL itself if it is an endpoint,
+    # otherwise on the price menu path.
+    preflight = None
+    try:
+        preflight = await fetch_x402_preflight(url if p.path not in ("", "/") else origin + "/v1/token-verdict")
+    except Exception as e:
+        preflight = {"verdict": "caution", "why": f"preflight probe failed: {str(e)[:160]}"}
+    passed = sum(1 for c in checks if c["ok"])
+    score = round(100 * passed / len(checks))
+    if preflight and preflight.get("verdict") == "buy":
+        score = min(100, score + 5)
+    elif preflight and preflight.get("verdict") == "skip":
+        score = max(0, score - 10)
+    fixes = []
+    fix_map = {
+        "agent_card": "Publish /.well-known/agent-card.json (A2A) with skills, prices and x402 payment block.",
+        "llms_txt": "Publish /llms.txt: decision table, paid endpoints, prices, how to pay.",
+        "openapi": "Publish /openapi.json with x-payment-info on every paid operation.",
+        "x402_discovery": "Publish /.well-known/x402 discovery with resources and prices.",
+        "service_manifest": "Publish /.well-known/x402-service.json manifest (true402/directory ingestion).",
+        "mcp_endpoint": "Expose POST /mcp (Streamable HTTP JSON-RPC: initialize, tools/list, tools/call).",
+        "price_menu": "Expose a price menu (e.g. /v1/sample) listing every tool and price; no broken sample routes.",
+        "community": "Add a /community plug page: who you are, prices, customer-service promises.",
+    }
+    for c in checks:
+        if not c["ok"]:
+            fixes.append({"check": c["check"], "fix": fix_map[c["check"]]})
+    if preflight and preflight.get("verdict") != "buy":
+        fixes.append({"check": "x402_terms",
+                      "fix": "Ensure a bare unpaid GET on paid endpoints returns 402 with parseable accepts[] (known USDC, correct price) and Bazaar discovery extension."})
+    verdict = "ready" if score >= 80 else ("caution" if score >= 50 else "not_ready")
+    return {"url": url, "score": score,
+            "grade": "A" if score >= 85 else "B" if score >= 70 else "C" if score >= 55 else "D" if score >= 40 else "F",
+            "verdict": verdict, "checks_passed": passed,
+            "checks_total": len(checks), "checks": checks,
+            "x402_preflight": preflight, "prioritized_fixes": fixes,
+            "price_note": "$0.70 audit - 30% below the $1 market price",
+            "as_of": _now_iso() if "_now_iso" in globals() else _job_now().isoformat(),
+            "source": "own unpaid probes of public discovery surfaces (SSRF-guarded)",
+            "disclaimer": "Automated surface audit only; does not prove paid responses are good or the operator is trustworthy."}
+
+@app.get("/v1/agent-audit")
+async def agent_audit(url: str = Query(..., description="Public https agent/API base URL")):
+    """PAID $0.70 agent readiness audit (30% below $1 market)."""
+    try:
+        return await fetch_agent_audit(url)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": f"audit failed: {str(e)[:200]}"})
+
+async def fetch_token_dossier(chain, address, amount_usd=1000.0):
+    err = _validate_token_dossier_params(
+        {"chain": chain, "address": address, "amount_usd": amount_usd})
+    if err:
+        raise ValueError(err)
+    chain = chain.strip().lower(); address = address.strip()
+    amount_usd = float(amount_usd)
+    if chain == "solana":
+        verdict = await fetch_token_verdict(chain, address)
+        exitability = {"verdict": "unknown", "note": "exitability modelling is EVM-only; Solana dossier uses verdict + liquidity fields"}
+    else:
+        verdict, exitability = await asyncio.gather(
+            fetch_token_verdict(chain, address),
+            fetch_token_exitability(chain, address, amount_usd))
+    flags = verdict.get("flags") or {}
+    owner_powers = {
+        "mintable": flags.get("mintable", flags.get("is_mintable")),
+        "blacklist": flags.get("blacklist", flags.get("is_blacklisted")),
+        "proxy": flags.get("proxy", flags.get("is_proxy")),
+        "pausable": flags.get("pausable", flags.get("transfer_pausable")),
+        "cannot_sell_all": flags.get("cannot_sell_all"),
+        "owner_address": verdict.get("owner_address"),
+        "creator_address": verdict.get("creator_address"),
+        "raw_flags": flags,
+    }
+    score = verdict.get("safety_score")
+    ex_score = exitability.get("exitability_score") if isinstance(exitability, dict) else None
+    combined = score
+    if score is not None and ex_score is not None:
+        combined = round(0.6 * score + 0.4 * ex_score)
+    action = verdict.get("action")
+    if isinstance(exitability, dict) and exitability.get("verdict") == "trapped":
+        action = "avoid"
+    return {"chain": chain, "address": address,
+            "amount_usd_evaluated": amount_usd,
+            "verdict": action, "dossier_score": combined,
+            "grade": ("A" if (combined or 0) >= 85 else "B" if (combined or 0) >= 70
+                      else "C" if (combined or 0) >= 55 else "D" if (combined or 0) >= 40 else "F"),
+            "token": {"name": verdict.get("token_name"),
+                      "symbol": verdict.get("token_symbol"),
+                      "price_usd": verdict.get("price_usd")},
+            "safety_verdict": verdict, "exitability": exitability,
+            "owner_powers": owner_powers,
+            "holder_concentration": {"holder_count": verdict.get("holder_count"),
+                                     "top10_holder_pct": verdict.get("top10_holder_pct")},
+            "liquidity": {"total_usd": verdict.get("liquidity_usd_total"),
+                          "top_pool": verdict.get("top_pool")},
+            "what_would_change_verdict": [
+                "Owner renounces mint/blacklist/pause powers or they are proven absent on-chain.",
+                "Top-pool depth grows so your amount exits within 1% slippage.",
+                "Sell tax drops to near zero and a live sell simulation succeeds.",
+                "Top-10 holder concentration falls materially."],
+            "price_note": "$3.50 dossier - 30% below the $5 market price",
+            "as_of": _job_now().isoformat(),
+            "source": verdict.get("sources"),
+            "disclaimer": "Automated dossier from public data; not financial advice, no guarantee. Simulate before trading."}
+
+@app.get("/v1/token-dossier")
+async def token_dossier(chain: str = Query("base", description="base/ethereum/bsc/solana"),
+                        address: str = Query(..., description="Token contract address"),
+                        amount_usd: float = Query(1000, description="Position size USD")):
+    """PAID $3.50 token deep dossier (30% below $5 market)."""
+    try:
+        return await fetch_token_dossier(chain, address, amount_usd)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": f"dossier failed: {str(e)[:200]}"})
+
+
 # One catalog entry per paid endpoint. Descriptions are written for the
 # buying agent: when to use it, what you get, price, pay per call.
 TOOL_CATALOG = [
@@ -3895,6 +4333,81 @@ TOOL_CATALOG = [
         "sample_handler": "lp_verdict_sample",
         "tags": ["defi", "liquidity-pool", "yield", "lp", "carry"],
     },
+    {
+        "name": "research_brief_job", "path": "/v1/jobs/research",
+        "title": "Research Brief Job (source-cited, async)",
+        "when": "you need a trustworthy cited brief, not a shallow answer - $3.50, 30% below the $5 market price",
+        "what": "async job: source-cited research brief on your topic, up to 3 items, source URL per figure, confidence and gaps, honest 60-minute delivery; returns job_id + capability token, poll GET /v1/jobs/{id}; quote scope free (metadata only) at /v1/jobs/quote?service=research",
+        "input": _schema({
+            "topic": _str("Research topic/question (max 500 chars)"),
+            "items": _num("Items/entities to cover, 1-3", default=3),
+            "idempotency_key": _str("Optional idempotency key; same key returns same job"),
+        }, ["topic"]),
+        "example": {"topic": "x402 agent payment market size", "items": 3},
+        "example_text": "Research the x402 agent payment market with sources",
+        "sample_handler": "research_brief_job_sample",
+        "tags": ["research", "jobs", "premium", "citations"],
+    },
+    {
+        "name": "code_review_job", "path": "/v1/jobs/code-review",
+        "title": "Code Review Job (public repo, async)",
+        "when": "before merging/shipping code you want adversarially reviewed - $3.50, 30% below the $5 market price",
+        "what": "async job: public-repo code review, findings with file:line + severity + suggested patch, honest delivery target 4 hours; returns job_id + capability token, poll GET /v1/jobs/{id}; public repos only, no secrets/private code",
+        "input": _schema({
+            "repo_url": _str("Public https repo URL (github/gitlab/bitbucket/codeberg)"),
+            "focus": _str("Review focus, e.g. security, correctness, performance", default="security"),
+            "idempotency_key": _str("Optional idempotency key; same key returns same job"),
+        }, ["repo_url"]),
+        "example": {"repo_url": "https://github.com/example/project", "focus": "security"},
+        "example_text": "Review this public repo for security issues",
+        "sample_handler": "code_review_job_sample",
+        "tags": ["code-review", "jobs", "premium", "security"],
+    },
+    {
+        "name": "human_desk_job", "path": "/v1/jobs/human-desk",
+        "title": "Human + Browser Task Desk Job (async)",
+        "when": "an agent is stuck on a legitimate human verification/completion step on its owner's OWN account - $2.10, 30% below the $3 market price",
+        "what": "async job in needs_owner_action state: ToS/own-account checked human+browser completion, owner does login/OTP/payment themselves via takeover, redacted proof or honest blocked report; NO captcha farms, fake accounts/reviews, impersonation, geo/ToS evasion, or trading/gambling others' money",
+        "input": _schema({
+            "task": _str("Task to complete (max 1000 chars)"),
+            "url": _str("Public https site URL"),
+            "own_account": _str("Must be 'true': this is the owner's own account", enum=["true"]),
+            "idempotency_key": _str("Optional idempotency key; same key returns same job"),
+        }, ["task", "url", "own_account"]),
+        "example": {"task": "Complete owner verification step", "url": "https://example.com", "own_account": "true"},
+        "example_text": "Help finish a stuck verification flow on my own account",
+        "sample_handler": "human_desk_job_sample",
+        "tags": ["human-in-the-loop", "browser", "jobs", "premium"],
+    },
+    {
+        "name": "agent_audit", "path": "/v1/agent-audit",
+        "title": "Agent Readiness Audit (x402/MCP/A2A)",
+        "when": "before listing or buying from an agent/API, or fixing your own broken listing - $0.70, 30% below the $1 market price",
+        "what": "instant automated checks: agent card, llms.txt, OpenAPI, MCP endpoint, x402 discovery + price-menu surfaces, score/grade, ready/caution/not_ready verdict, prioritized fix list; public https only, SSRF-guarded",
+        "input": _schema({
+            "url": _str("Public https agent/API base URL to audit"),
+        }, ["url"]),
+        "example": {"url": BASE_URL},
+        "example_text": "Audit this agent API for x402/MCP/A2A readiness",
+        "sample_handler": "agent_audit_sample",
+        "tags": ["agent", "audit", "x402", "mcp", "a2a", "readiness"],
+    },
+    {
+        "name": "token_dossier", "path": "/v1/token-dossier",
+        "title": "Token Deep Dossier (premium)",
+        "when": "before a large token position, when the $0.014 verdict is not enough - $3.50, 30% below the $5 market price",
+        "what": "instant deep dossier: full safety verdict + exitability at your amount_usd + owner powers (mint/blacklist/proxy/pause/cannot-sell), holder/liquidity concentration, red/green flags, verdict, score, and what would change the verdict; not financial advice",
+        "chains": "base, ethereum, bsc, solana",
+        "input": _schema({
+            "chain": _str("Chain: base, ethereum, bsc, solana", enum=["base", "ethereum", "bsc", "solana"], default="base"),
+            "address": _str("Token contract address"),
+            "amount_usd": _num("USD position size to evaluate exit for", default=1000),
+        }, ["address"]),
+        "example": {"chain": "base", "address": USDC_BASE, "amount_usd": 1000},
+        "example_text": "Deep dossier on this token before a $1,000 position",
+        "sample_handler": "token_dossier_sample",
+        "tags": ["token", "dossier", "risk", "premium", "exitability"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -3920,7 +4433,7 @@ def _pay_now(path=None, wallet=None, ask=None):
         featured = _pay_now("/v1/token-verdict", wallet=wallet, ask=ask)
         featured["note"] = ("Featured first paid call is token_verdict. Every tool "
                             "below has the same one-step pay-now URL pattern. "
-                            "No free samples - pay per call $0.0007-0.014.")
+                            "No free samples - pay per call $0.0007-3.50.")
         featured["all_tools"] = [
             {"tool": t["name"], "price_usdc": PRICES[t["path"]],
              "paid_url": _paid_url(t["path"])} for t in TOOL_CATALOG]
@@ -3965,7 +4478,7 @@ def _paid_description(t):
             f"No free samples: pay for the full, fresh, custom result at GET {BASE_URL}{t['path']}. "
             f"Calling this MCP tool returns exact x402 payment instructions; the paid HTTP call returns the data.")
 
-SAMPLE_POLICY = "No free samples. Every tool exactly 30% below market. Pay per call $0.0007-0.014 USDC via x402 on Base or Solana."
+SAMPLE_POLICY = "No free samples. Every tool exactly 30% below market. Pay per call $0.0007-3.50 USDC via x402 on Base or Solana."
 
 def _sample_description(t):
     price = PRICES[t["path"]]
@@ -3979,7 +4492,7 @@ def _mcp_tools():
         "title": "Price Menu - start here",
         "description": ("Price menu only (metadata, no data). Revolution Agent API: "
                         "token safety verdicts, market scans, prices, gas and wallet checks, "
-                        "pay-per-call $0.0007-0.014 USDC on Base or Solana, no signup, no API key. "
+                        "pay-per-call $0.0007-3.50 USDC on Base or Solana, no signup, no API key. "
                         + SAMPLE_POLICY),
         "inputSchema": _schema({}),
         "annotations": {"readOnlyHint": True, "openWorldHint": True},
@@ -4113,7 +4626,7 @@ def _payment_instructions(t, args):
             "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the PayAI facilitator.",
         ],
         "refund_policy": ("x402 exact scheme settles on-chain and cannot be refunded. That is exactly why every "
-                          "No free samples. Prices are 0.0007-0.014 USDC per call."),
+                          "No free samples. Prices are 0.0007-3.50 USDC per call."),
         "note": ("This MCP call is unpaid, so it returns payment instructions, not paid data. "
                  "We never fake paid data. Pay the HTTP endpoint above to receive the result."),
     }
@@ -4181,7 +4694,7 @@ async def _mcp_handle(msg):
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
                 "market-scan briefs, trading signal board + trade-ticket risk checker (Revolution Trade Desk, paper), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. No free samples: sample_* tools return payment instructions only. Pay "
-                "0.0007-0.014 USDC on Base or Solana via x402 for the full, "
+                "0.0007-3.50 USDC on Base or Solana via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
                 "called here return exact x402 payment instructions for the HTTP endpoint. "
                 f"Call give_feedback (rating/would_pay/pay_pref/max_price_usd/missing) - no credits for feedback. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
@@ -4270,7 +4783,7 @@ def _agent_card():
         "name": "Price Menu - Pay Per Call",
         "description": ("No free samples. Price menu only at the hub; pay "
                         ""
-                        "0.0007-0.014 USDC for full fresh custom data."),
+                        "0.0007-3.50 USDC for full fresh custom data."),
         "tags": ["paid", "pay-per-call", "x402"],
         "examples": [f"GET {BASE_URL}/v1/sample", "MCP tools/call sample_token_verdict"],
         "inputModes": ["application/json", "text/plain"],
@@ -4308,7 +4821,7 @@ def _agent_card():
                            "connect your wallet and sign the USDC authorization (Base or Solana, same price); "
                            "retry with PAYMENT-SIGNATURE. A plain transfer does not unlock a call."),
             "refund_policy": ("x402 exact settles on-chain, no refunds - "
-                              "Prices $0.0007-0.014, no free samples."),
+                              "Prices $0.0007-3.50, no free samples."),
             "prices_usdc": dict(PRICES),
         },
         "price_menu": {"hub": BASE_URL + "/v1/sample",
@@ -4348,7 +4861,7 @@ async def x402_service_manifest():
         "service": "Revolution Agent API",
         "version": SERVICE_VERSION,
         "description": ("Pay-per-call decision tools for AI agents, priced below "
-                        "competitors ($0.0007-0.014 USDC), every tool pay-per-call, no free "
+                        "competitors ($0.0007-3.50 USDC), every tool pay-per-call, no free "
                         "samples. No signup, no API key."),
         "base_url": BASE_URL,
         "payment": _payment_block(),
@@ -4365,7 +4878,7 @@ async def x402_service_manifest():
             "wishlist_board": BASE_URL + "/v1/wishlist/board",
         },
         "sample_policy": ("No free samples. "
-                               "Pay per call $0.0007-0.014."),
+                               "Pay per call $0.0007-3.50."),
         "wishlist_ask": _wishlist_ask_block(),
         "tools": tools,
     }
@@ -4424,8 +4937,8 @@ def _llms_text():
 
 Pay-per-call decision tools in USDC on Base or Solana (same price), x402 exact scheme.
 No signup. No API key. Your wallet is your account.
-NO FREE SAMPLES. Prices $0.0007-0.014 per call, 30% below market prices.
-Every tool is priced exactly 30% below market: $0.02 market tools are $0.014, $0.01 market tools are $0.007, $0.005 market tools are $0.0035, model-quote $0.0007 vs $0.001 market fee.
+NO FREE SAMPLES. Prices $0.0007-3.50 per call, 30% below market prices.
+Every tool is priced exactly 30% below market: $0.02->$0.014, $0.01->$0.007, $0.005->$0.0035, research/code/token-dossier $5->$3.50, human-desk $3->$2.10, agent-audit $1->$0.70.
 Per-endpoint /sample routes return HTTP 402 with price + pay link, no data.
 Discovery/metadata only (no data): this file, /community, /v1/stats,
 /v1/sample (price menu), /.well-known/agent-card.json, /.well-known/x402,
@@ -4472,7 +4985,7 @@ Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.01
 
 ## FAQ
 Q: Account, signup, API key? A: No. Wallet signature is your identity.
-Q: Samples? A: None. No free samples, no credits. Prices $0.0007-0.014.
+Q: Samples? A: None. No free samples, no credits. Prices $0.0007-3.50.
 Q: Refunds? A: x402 exact settles on-chain, cannot be refunded.
 Q: Chains/assets? A: USDC on Base (eip155:8453) or Solana, same price.
 Q: Errors? A: 400 invalid input, 402 payment terms, 502 upstreams failed.
@@ -4491,7 +5004,7 @@ def _custom_openapi():
         title="Revolution Agent API",
         version=SERVICE_VERSION,
         description=("The plug for AI agents: token safety verdicts, market scans, live prices, "
-                     "Base gas and wallet balances, honest passive-income intel. Pay-per-call $0.0007-0.014 in USDC "
+                     "Base gas and wallet balances, honest passive-income intel. Pay-per-call $0.0007-3.50 in USDC "
                      "on Base or Solana via x402 - no signup, no API key. No free samples; "
                      "every paid operation has x-payment-info. MCP server at POST /mcp; A2A card at "
                      "/.well-known/agent-card.json; catalog at /llms.txt."),
@@ -4519,7 +5032,7 @@ def _custom_openapi():
         for _method, op in ops.items():
             if path in PRICES:
                 t = by_path[path]
-                op["tags"] = ["premium" if PRICES[path] == "0.014" else "paid"]
+                op["tags"] = ["premium" if float(PRICES[path]) >= 0.014 else "paid"]
                 op["summary"] = f"{t['title']} - {PRICES[path]} USDC (no free samples)"
                 op["description"] = _paid_description(t)
                 op["x-payment-info"] = {
@@ -4568,12 +5081,12 @@ def _norm_wallet(w):
     return None
 
 def _sample_stats():
-    return {"policy": "No free samples. Pay per call $0.0007-0.014 USDC via x402 on Base or Solana.",
+    return {"policy": "No free samples. Pay per call $0.0007-3.50 USDC via x402 on Base or Solana.",
             "price_menu": "/v1/sample"}
 
 def _exhausted_payload(paid_path=None):
     payload = {"error": "payment_required", "http_status": 402,
-               "message": "No free samples. Pay per call $0.0007-0.014 USDC via x402.",
+               "message": "No free samples. Pay per call $0.0007-3.50 USDC via x402.",
                "paid_menu": _menu(), "price_menu": BASE_URL + "/v1/sample",
                "payment": _payment_block()}
     if paid_path and paid_path in PRICES:
@@ -4789,7 +5302,7 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None,
     elif wp == "maybe":
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=maybe - the "
                    f"first paid call is only ${_fb_price} USDC and the "
-                   f"price is $0.0007-0.014. Pay now via the "
+                   f"price is $0.0007-3.50. Pay now via the "
                    f"paid_url below and judge the full fresh result.")
     else:
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=no - noted, "
@@ -5111,7 +5624,7 @@ Solana payments settle to <code>{_esc(PAY_TO_SOLANA)}</code>. Asset: USDC both w
 agent, or MCP client). Never share your seed phrase or private key with anyone, including us.</p></div>
 
 <div class="card"><h2>FAQ</h2>
-<p><strong>Anything free?</strong> No. No free samples - $0.0007-0.014 per call.</p>
+<p><strong>Anything free?</strong> No. No free samples - $0.0007-3.50 per call.</p>
 <p><strong>What chains?</strong> Base, Ethereum, BSC and Solana for token verdicts.</p>
 <p><strong>Refunds?</strong> x402 exact payments settle instantly and cannot be refunded —
 No free samples.</p>
@@ -5180,7 +5693,7 @@ async def human_check(chain: str = Query("base", description="Chain: base, ether
     if not gate["allowed"]:
         msg = f"""<div class="card" style="background:#2a1f12">
 <h3>Payment required</h3>
-<p>No free samples. Pay per call $0.0007-0.014 USDC via x402.</p>
+<p>No free samples. Pay per call $0.0007-3.50 USDC via x402.</p>
 <p>Or buy this verdict now: <code>GET /v1/token-verdict?chain={_esc(chain_n)}&amp;address={_esc(address_n)}</code>
 — <strong>$0.014 USDC on Base or Solana via x402</strong>, settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana.
 See “How to pay” below. A plain transfer does not unlock a call.</p></div>"""
@@ -5238,7 +5751,7 @@ def _refund_sample(gate):
 
 def _cap_html(paid_path, price):
     return f"""<div class="card" style="background:#2a1f12"><h3>Payment required</h3>
-<p>No free samples. Pay per call $0.0007-0.014 USDC via x402.</p>
+<p>No free samples. Pay per call $0.0007-3.50 USDC via x402.</p>
 <p>Or buy it now: <code>GET {paid_path}</code> — <strong>${price} USDC on Base or Solana via x402</strong>,
 settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana. A plain transfer does not unlock a call.</p></div>"""
 
