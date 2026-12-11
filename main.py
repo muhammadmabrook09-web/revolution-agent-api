@@ -168,6 +168,16 @@ async def x402_mw(request: Request, call_next):
         response.headers.setdefault(
             "Access-Control-Expose-Headers", "PAYMENT-REQUIRED, PAYMENT-RESPONSE")
         return response
+    # Pre-payment validation for /v1/signals board param: never take a
+    # payment for a request that will 400 on an invalid board value.
+    if request.url.path == "/v1/signals":
+        _board = request.query_params.get("board", "full")
+        if _board not in ("full", "summary"):
+            response = JSONResponse(status_code=400, content={
+                "error": "board must be 'full' or 'summary'", "board": _board})
+            _record(request, response)
+            response.headers.setdefault("Access-Control-Allow-Origin", "*")
+            return response
     response = await _x402_mw(request, call_next)
     if gate and gate["allowed"] and response.status_code == 200:
         response = await _inject_sample_fields(response, gate)
@@ -222,6 +232,18 @@ async def discovery():
 @app.get("/.well-known/x402.json")
 async def discovery_json():
     return _discovery()
+
+# 402 Index domain verification (claim initiated 2026-12-11; claim
+# expires 72h after initiation if not verified). Serve ONLY the public
+# SHA-256 verification hash, direct, plain text, <1KB. The raw
+# verification token is a credential and must never be served/committed.
+INDEX402_VERIFY_HASH = os.environ.get(
+    "INDEX402_VERIFY_HASH",
+    "9b88c456b61b31c6893b9d4f3db196db01c3beaae80306e4ea126ab8d8d57b21")
+
+@app.get("/.well-known/402index-verify.txt", response_class=PlainTextResponse)
+async def index402_verify():
+    return PlainTextResponse(INDEX402_VERIFY_HASH, media_type="text/plain")
 
 @app.get("/llms.txt", response_class=PlainTextResponse)
 async def llms_txt():
@@ -1295,12 +1317,32 @@ async def fetch_signals() -> dict:
     return board
 
 @app.get("/v1/signals")
-async def signals():
+async def signals(board: str = Query(
+        "full",
+        description="Board detail: 'full' (default; EMAs, last cross, fresh-signal entry/SL/TP, crypto momentum, track record) or 'summary' (trend states only)")):
     """PAID $0.02 live signal board. Signals/data only, not financial advice."""
+    if board not in ("full", "summary"):
+        return JSONResponse(status_code=400, content={
+            "error": "board must be 'full' or 'summary'", "board": board})
     try:
-        return await fetch_signals()
+        data = await fetch_signals()
     except RuntimeError as e:
-        return JSONResponse(status_code=502, content={"error": str(e)})
+        return JSONResponse(status_code=502, content={"error": str(e), "board": board})
+    if board == "summary":
+        g = data.get("gbpusd_1h_ema") or {}
+        return {
+            "board": "summary",
+            "timestamp_utc": data.get("timestamp_utc"),
+            "gbpusd_1h": {"trend_filter": g.get("trend_filter"),
+                          "ema8_above_ema21": (g.get("ema8_minus_ema21_pips") or 0) > 0,
+                          "state": g.get("state")},
+            "crypto_trend_daily": {s: {"trend_daily": v.get("trend_daily")}
+                                   for s, v in (data.get("crypto_trend_daily") or {}).items()},
+            "track_record": data.get("track_record"),
+            "disclaimer": SIGNALS_DISCLAIMER,
+            "cached": data.get("cached", False),
+        }
+    return {**data, "board": "full"}
 
 @app.get("/v1/signals/sample")
 async def signals_sample():
@@ -2126,8 +2168,12 @@ TOOL_CATALOG = [
         "title": "Trading Signal Board (GBPUSD EMA + Crypto Trend)",
         "when": "checking whether our mechanical GBPUSD 1H EMA play has a fresh valid signal, or crypto daily trend context",
         "what": "GBPUSD 1H EMA8/21/100/200, trend filter (long_only/short_only), last cross + validity, fresh-signal entry/SL/TP 20/40 pips when present (explicit no-signal state otherwise), ADA/BTC/ETH/SOL daily trend/momentum, honest paper track record L/W/W/L/W. Signals/data only, NOT financial advice, no custody",
-        "input": _schema({"wallet": _str("Optional 0x wallet (sample credits / ref tracking)")}),
-        "example": {},
+        "input": _schema({
+            "board": _str("Board detail: 'full' (default) or 'summary' (trend states only)",
+                          enum=["full", "summary"], default="full"),
+            "wallet": _str("Optional 0x wallet (sample credits / ref tracking)"),
+        }),
+        "example": {"board": "full"},
         "example_text": "Does GBPUSD have a fresh valid EMA signal right now? What is ADA/BTC trend?",
         "sample_handler": "signals_sample",
         "tags": ["trading", "signals", "gbpusd", "forex", "ema", "crypto", "trend"],
