@@ -1,3 +1,4 @@
 fastapi
 uvicorn
+httpx
 x402[evm,fastapi]
