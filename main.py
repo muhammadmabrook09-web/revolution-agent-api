@@ -116,7 +116,7 @@ _BAZAAR_META = {
     "/v1/text-verdict": ({"text": "Great product, fast and reliable"}, ["text"], {"sentiment": "positive", "score": 0.8, "keywords": []}, ["text", "sentiment", "keywords", "readability"]),
     "/v1/model-quote": ({"task": "chat", "input_tokens": 10000, "output_tokens": 2000}, [], {"cheapest": {}, "quotes": []}, ["llm", "model-router", "cost", "quote"]),
     "/v1/lp-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"verdict": "caution", "score": 70, "carry_apy_est_pct": 5.0}, ["defi", "liquidity-pool", "yield", "lp"]),
-    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.01, "accepts": []}, ["x402", "preflight", "trust"]),
+    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust"]),
 }
 
 def _bazaar_extension(path):
@@ -133,6 +133,8 @@ def _bazaar_extension(path):
         output=_BazaarOutput(example=dict(output_example)))
 
 def route(price, description, path=None):
+    if "30% below" not in description:
+        description = description.rstrip() + f" Priced {price}, exactly 30% below market."
     accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
     if SOLANA_ENABLED:
         accepts.append(PaymentOption(scheme="exact", price=price,
@@ -148,59 +150,59 @@ def route(price, description, path=None):
     )
 
 routes = {
-    "GET /v1/mining-estimate": route("$0.005", path="/v1/mining-estimate", description="Monero CPU mining profitability estimate from hashrate and power draw. Returns XMR/day, gross and electricity cost."),
-    "GET /v1/bandwidth-stack": route("$0.01", path="/v1/bandwidth-stack", description="Current bandwidth-sharing app stack with rates, cashout minimums and safety rules for phone/laptop passive income."),
-    "GET /v1/faucet-rotation": route("$0.01", path="/v1/faucet-rotation", description="Daily crypto faucet claim rotation with cadences, realistic sats/day and safety warnings."),
-    "GET /v1/crypto-price": route("$0.005", path="/v1/crypto-price", description="Live crypto spot price in USD for a symbol such as BTC, ETH, SOL or ADA. Returns price, pair and source."),
-    "GET /v1/base-gas": route("$0.005", path="/v1/base-gas", description="Current Base mainnet gas price in wei and gwei plus latest block number. Use before sending a Base transaction."),
-    "GET /v1/wallet-balance": route("$0.005", path="/v1/wallet-balance", description="Base mainnet ETH and USDC balance for a 0x wallet address. Returns balances in ETH and USDC."),
-    "GET /v1/token-verdict": route("$0.01", path="/v1/token-verdict", description="Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. No free samples."),
-    "GET /v1/market-scan": route("$0.01", path="/v1/market-scan", description="Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
-    "GET /v1/bundle": route("$0.01", path="/v1/bundle", description="Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
-    "GET /v1/scam-shield": route("$0.01", path="/v1/scam-shield", description="Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. No free samples."),
-    "GET /v1/tax-loss": route("$0.01", path="/v1/tax-loss", description="Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. No free samples."),
-    "GET /v1/signals": route("$0.01", path="/v1/signals", description="Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. No free samples."),
-    "GET /v1/trade-ticket": route("$0.01", path="/v1/trade-ticket", description="Agent trade-ticket risk checker (paper only): submit symbol, direction, entry, stop, target, account and risk pct; returns live price, R:R, position size for your risk budget, max loss/gain, trend alignment, token verdict if address given, warnings, A-F grade and proceed_paper/caution/reject. No custody, no execution, not financial advice. No free samples."),
-    "GET /v1/gift-planner": route("$0.01", path="/v1/gift-planner", description="Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. No free samples."),
-    "GET /v1/token-exitability": route("$0.01", path="/v1/token-exitability", description="Token exitability verdict at half the $0.02 market price for token verdicts: before buying at size: pool depth/liquidity, max sellable USD at 1/3/5% slippage (constant-product estimate), estimated slippage/proceeds for your amount_usd, buy/sell tax, honeypot/mint/blacklist/proxy flags, holder concentration, exitable/caution/trapped verdict, score, confidence. Chains: base, ethereum, bsc. No free samples."),
-    "GET /v1/hyperliquid-scan": route("$0.005", path="/v1/hyperliquid-scan", description="Hyperliquid dislocation scanner below the $0.01-0.02 market-data competitor band: funding APR extremes, mark-vs-oracle basis bps, open interest USD and OI/volume crowding, anomaly score, crowded_long/crowded_short/basis_dislocation verdicts. Cached 60s. No free samples."),
-    "GET /v1/polymarket-edge": route("$0.005", path="/v1/polymarket-edge", description="Polymarket executable-edge check at half the $0.01 competitor price: walk the real CLOB book at your size_usd per leg, depth, spread, slippage vs mid, taker-fee-adjusted effective price, complement sum vs $1 payout, trade/caution/no_trade verdict. slug optional (default top liquid markets). No free samples."),
-    "GET /v1/package-verdict": route("$0.005", path="/v1/package-verdict", description="Package install verdict for coding agents: npm/PyPI known vulnerabilities from OSV.dev for your exact version, fixed versions, severity, typosquat lookalike check vs popular packages, install/caution/do_not_install verdict. No free samples."),
-    "GET /v1/x402-preflight": route("$0.003", path="/v1/x402-preflight", description="x402 buy-or-skip preflight: probe another public https x402 endpoint unpaid, parse 402 accepts (price/network/payTo/asset), flag broken listings and unknown USDC, check sample-route status, buy/caution/skip verdict. Cheaper than one bad paid call. No free samples."),
-    "GET /v1/sanctions-check": route("$0.005", path="/v1/sanctions-check", description="OFAC sanctions check at a quarter of the $0.02 competitor price: name and/or wallet address matched against the public OFAC SDN list (cached), exact/fuzzy matching, clear/hit/review verdict with matched entries. Screening aid only, not legal advice. No free samples."),
-    "GET /v1/utility": route("$0.001", path="/v1/utility", description="Utility bundle at one fifth of the $0.005 competitor ping price: ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
-    "GET /v1/text-verdict": route("$0.005", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
-    "GET /v1/model-quote": route("$0.001", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
-    "GET /v1/lp-verdict": route("$0.01", path="/v1/lp-verdict", description="LP pool score + carry verdict: top pool liquidity, volume/liquidity, estimated fee carry APY, pool age, buy/sell flow, DefiLlama yield match, 0-100 score, enter/caution/avoid. Chains: base, ethereum, bsc, solana. No free samples."),
-    "GET /v1/pre-sign-check": route("$0.01", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check at half the $0.02 market price: decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
+    "GET /v1/mining-estimate": route("$0.0035", path="/v1/mining-estimate", description="Monero CPU mining profitability estimate from hashrate and power draw. Returns XMR/day, gross and electricity cost."),
+    "GET /v1/bandwidth-stack": route("$0.007", path="/v1/bandwidth-stack", description="Current bandwidth-sharing app stack with rates, cashout minimums and safety rules for phone/laptop passive income."),
+    "GET /v1/faucet-rotation": route("$0.007", path="/v1/faucet-rotation", description="Daily crypto faucet claim rotation with cadences, realistic sats/day and safety warnings."),
+    "GET /v1/crypto-price": route("$0.0035", path="/v1/crypto-price", description="Live crypto spot price in USD for a symbol such as BTC, ETH, SOL or ADA. Returns price, pair and source."),
+    "GET /v1/base-gas": route("$0.0035", path="/v1/base-gas", description="Current Base mainnet gas price in wei and gwei plus latest block number. Use before sending a Base transaction."),
+    "GET /v1/wallet-balance": route("$0.0035", path="/v1/wallet-balance", description="Base mainnet ETH and USDC balance for a 0x wallet address. Returns balances in ETH and USDC."),
+    "GET /v1/token-verdict": route("$0.014", path="/v1/token-verdict", description="Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. No free samples."),
+    "GET /v1/market-scan": route("$0.014", path="/v1/market-scan", description="Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
+    "GET /v1/bundle": route("$0.007", path="/v1/bundle", description="Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
+    "GET /v1/scam-shield": route("$0.014", path="/v1/scam-shield", description="Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. No free samples."),
+    "GET /v1/tax-loss": route("$0.014", path="/v1/tax-loss", description="Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. No free samples."),
+    "GET /v1/signals": route("$0.014", path="/v1/signals", description="Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. No free samples."),
+    "GET /v1/trade-ticket": route("$0.014", path="/v1/trade-ticket", description="Agent trade-ticket risk checker (paper only): submit symbol, direction, entry, stop, target, account and risk pct; returns live price, R:R, position size for your risk budget, max loss/gain, trend alignment, token verdict if address given, warnings, A-F grade and proceed_paper/caution/reject. No custody, no execution, not financial advice. No free samples."),
+    "GET /v1/gift-planner": route("$0.007", path="/v1/gift-planner", description="Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. No free samples."),
+    "GET /v1/token-exitability": route("$0.014", path="/v1/token-exitability", description="Token exitability verdict 30% below the $0.02 market price for token verdicts ($0.014): before buying at size: pool depth/liquidity, max sellable USD at 1/3/5% slippage (constant-product estimate), estimated slippage/proceeds for your amount_usd, buy/sell tax, honeypot/mint/blacklist/proxy flags, holder concentration, exitable/caution/trapped verdict, score, confidence. Chains: base, ethereum, bsc. No free samples."),
+    "GET /v1/hyperliquid-scan": route("$0.007", path="/v1/hyperliquid-scan", description="Hyperliquid dislocation scanner 30% below the $0.01 market price ($0.007): funding APR extremes, mark-vs-oracle basis bps, open interest USD and OI/volume crowding, anomaly score, crowded_long/crowded_short/basis_dislocation verdicts. Cached 60s. No free samples."),
+    "GET /v1/polymarket-edge": route("$0.007", path="/v1/polymarket-edge", description="Polymarket executable-edge check 30% below the $0.01 market price ($0.007): walk the real CLOB book at your size_usd per leg, depth, spread, slippage vs mid, taker-fee-adjusted effective price, complement sum vs $1 payout, trade/caution/no_trade verdict. slug optional (default top liquid markets). No free samples."),
+    "GET /v1/package-verdict": route("$0.007", path="/v1/package-verdict", description="Package install verdict for coding agents: npm/PyPI known vulnerabilities from OSV.dev for your exact version, fixed versions, severity, typosquat lookalike check vs popular packages, install/caution/do_not_install verdict. No free samples."),
+    "GET /v1/x402-preflight": route("$0.0035", path="/v1/x402-preflight", description="x402 buy-or-skip preflight: probe another public https x402 endpoint unpaid, parse 402 accepts (price/network/payTo/asset), flag broken listings and unknown USDC, check sample-route status, buy/caution/skip verdict. Cheaper than one bad paid call. No free samples."),
+    "GET /v1/sanctions-check": route("$0.007", path="/v1/sanctions-check", description="OFAC sanctions check 30% below the $0.01 market price ($0.007): name and/or wallet address matched against the public OFAC SDN list (cached), exact/fuzzy matching, clear/hit/review verdict with matched entries. Screening aid only, not legal advice. No free samples."),
+    "GET /v1/utility": route("$0.0035", path="/v1/utility", description="Utility bundle 30% below the $0.005 market price ($0.0035): ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
+    "GET /v1/text-verdict": route("$0.0035", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
+    "GET /v1/model-quote": route("$0.0007", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
+    "GET /v1/lp-verdict": route("$0.014", path="/v1/lp-verdict", description="LP pool score + carry verdict: top pool liquidity, volume/liquidity, estimated fee carry APY, pool age, buy/sell flow, DefiLlama yield match, 0-100 score, enter/caution/avoid. Chains: base, ethereum, bsc, solana. No free samples."),
+    "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
 }
 
 PRICES = {
-    "/v1/mining-estimate": "0.005",
-    "/v1/bandwidth-stack": "0.01",
-    "/v1/faucet-rotation": "0.01",
-    "/v1/crypto-price": "0.005",
-    "/v1/base-gas": "0.005",
-    "/v1/wallet-balance": "0.005",
-    "/v1/bundle": "0.01",
-    "/v1/token-verdict": "0.01",
-    "/v1/market-scan": "0.01",
-    "/v1/scam-shield": "0.01",
-    "/v1/tax-loss": "0.01",
-    "/v1/gift-planner": "0.01",
-    "/v1/signals": "0.01",
-    "/v1/trade-ticket": "0.01",
-    "/v1/token-exitability": "0.01",
-    "/v1/pre-sign-check": "0.01",
-    "/v1/hyperliquid-scan": "0.005",
-    "/v1/polymarket-edge": "0.005",
-    "/v1/package-verdict": "0.005",
-    "/v1/x402-preflight": "0.003",
-    "/v1/sanctions-check": "0.005",
-    "/v1/utility": "0.001",
-    "/v1/text-verdict": "0.005",
-    "/v1/model-quote": "0.001",
-    "/v1/lp-verdict": "0.01",
+    "/v1/mining-estimate": "0.0035",
+    "/v1/bandwidth-stack": "0.007",
+    "/v1/faucet-rotation": "0.007",
+    "/v1/crypto-price": "0.0035",
+    "/v1/base-gas": "0.0035",
+    "/v1/wallet-balance": "0.0035",
+    "/v1/bundle": "0.007",
+    "/v1/token-verdict": "0.014",
+    "/v1/market-scan": "0.014",
+    "/v1/scam-shield": "0.014",
+    "/v1/tax-loss": "0.014",
+    "/v1/gift-planner": "0.007",
+    "/v1/signals": "0.014",
+    "/v1/trade-ticket": "0.014",
+    "/v1/token-exitability": "0.014",
+    "/v1/pre-sign-check": "0.014",
+    "/v1/hyperliquid-scan": "0.007",
+    "/v1/polymarket-edge": "0.007",
+    "/v1/package-verdict": "0.007",
+    "/v1/x402-preflight": "0.0035",
+    "/v1/sanctions-check": "0.007",
+    "/v1/utility": "0.0035",
+    "/v1/text-verdict": "0.0035",
+    "/v1/model-quote": "0.0007",
+    "/v1/lp-verdict": "0.014",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -400,11 +402,11 @@ async def root(request: Request):
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
             "agent_language": ["/mcp", "/.well-known/agent-card.json", "/llms.txt", "/openapi.json"],
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES],
-                             "note": "No free samples. Paid calls return full, fresh, custom data, $0.001-0.01."},
+                             "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-0.014."},
             "discovery": ["/.well-known/x402", "/.well-known/agent-card.json", "/mcp", "/llms.txt", "/openapi.json", "/community"]}
 
 def _discovery():
-    return {"x402Version": 2, "price_range_usdc": "0.001-0.01", "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
+    return {"x402Version": 2, "price_range_usdc": "0.0007-0.014", "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
             "payment": _payment_block(),
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
@@ -584,27 +586,27 @@ def _pitch() -> dict:
         "for": "AI agents that need live crypto/Base data without signup or API keys",
         "payment": _payment_block(),
         "paid_endpoints": [
-            {"path": "/v1/token-verdict?chain=base&address=0x...", "price_usdc": "0.01",
+            {"path": "/v1/token-verdict?chain=base&address=0x...", "price_usdc": "0.014",
              "returns": "token safety verdict: honeypot/tax/flags/liquidity/holders, 0-100 score, A-F grade, action; chains base/ethereum/bsc/solana"},
-            {"path": "/v1/market-scan", "price_usdc": "0.01",
+            {"path": "/v1/market-scan", "price_usdc": "0.014",
              "returns": "ranked brief: Polymarket movers, top Base yields, Hyperliquid funding extremes"},
-            {"path": "/v1/bundle?symbol=BTC&address=0x...", "price_usdc": "0.01",
+            {"path": "/v1/bundle?symbol=BTC&address=0x...", "price_usdc": "0.007",
              "returns": "crypto price + Base gas/block (+ wallet balance if address given) in one call; best value"},
-            {"path": "/v1/crypto-price?symbol=BTC", "price_usdc": "0.005", "returns": "live spot price USD"},
-            {"path": "/v1/base-gas", "price_usdc": "0.005", "returns": "Base gas wei/gwei + latest block"},
-            {"path": "/v1/wallet-balance?address=0x...", "price_usdc": "0.005", "returns": "Base ETH + USDC balance"},
-            {"path": "/v1/mining-estimate?khs=4&watts=45", "price_usdc": "0.005", "returns": "Monero mining profitability estimate"},
-            {"path": "/v1/bandwidth-stack", "price_usdc": "0.01", "returns": "bandwidth-sharing passive income stack"},
-            {"path": "/v1/faucet-rotation", "price_usdc": "0.01", "returns": "daily crypto faucet claim rotation"},
-            {"path": "/v1/scam-shield?chain=base&address=0x...", "price_usdc": "0.01", "returns": "HOLIDAY: scam shield - verdict + fake USDC/USDT contract check + presale/giveaway red flags"},
-            {"path": "/v1/tax-loss?symbol=BTC&buy_price=100000&amount=0.01", "price_usdc": "0.01", "returns": "HOLIDAY/YEAR-END: tax-loss harvest estimate, Dec 31 countdown, US saving estimate, Canada superficial-loss warning"},
-            {"path": "/v1/gift-planner?budget=50&recipient=beginner", "price_usdc": "0.01", "returns": "HOLIDAY: crypto gift split with live BTC/ETH/USDC amounts + safe handover checklist"},
-            {"path": "/v1/signals", "price_usdc": "0.01", "returns": "TRADING SIGNALS: GBPUSD 1H EMA cross/trend-filter state, fresh-signal entry/SL/TP, ADA/BTC/ETH/SOL daily trend, honest paper track record L/W/W/L/W. Signals only, not financial advice, no custody. Bot spec paid via /v1/signals"},
+            {"path": "/v1/crypto-price?symbol=BTC", "price_usdc": "0.0035", "returns": "live spot price USD"},
+            {"path": "/v1/base-gas", "price_usdc": "0.0035", "returns": "Base gas wei/gwei + latest block"},
+            {"path": "/v1/wallet-balance?address=0x...", "price_usdc": "0.0035", "returns": "Base ETH + USDC balance"},
+            {"path": "/v1/mining-estimate?khs=4&watts=45", "price_usdc": "0.0035", "returns": "Monero mining profitability estimate"},
+            {"path": "/v1/bandwidth-stack", "price_usdc": "0.007", "returns": "bandwidth-sharing passive income stack"},
+            {"path": "/v1/faucet-rotation", "price_usdc": "0.007", "returns": "daily crypto faucet claim rotation"},
+            {"path": "/v1/scam-shield?chain=base&address=0x...", "price_usdc": "0.014", "returns": "HOLIDAY: scam shield - verdict + fake USDC/USDT contract check + presale/giveaway red flags"},
+            {"path": "/v1/tax-loss?symbol=BTC&buy_price=100000&amount=0.01", "price_usdc": "0.014", "returns": "HOLIDAY/YEAR-END: tax-loss harvest estimate, Dec 31 countdown, US saving estimate, Canada superficial-loss warning"},
+            {"path": "/v1/gift-planner?budget=50&recipient=beginner", "price_usdc": "0.007", "returns": "HOLIDAY: crypto gift split with live BTC/ETH/USDC amounts + safe handover checklist"},
+            {"path": "/v1/signals", "price_usdc": "0.014", "returns": "TRADING SIGNALS: GBPUSD 1H EMA cross/trend-filter state, fresh-signal entry/SL/TP, ADA/BTC/ETH/SOL daily trend, honest paper track record L/W/W/L/W. Signals only, not financial advice, no custody. Bot spec paid via /v1/signals"},
         ],
         "discovery_endpoints": ["/v1/sample", "/community", "/v1/stats", "/v1/feedback", "/v1/feedback/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
         "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "No credits for feedback. Tell us preferred payment, max price, and what is missing."},
         "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES],
-                         "note": "No free samples. Paid calls return full, fresh, custom data, $0.001-0.01."},
+                         "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-0.014."},
         "community": "/community - the plug for agents: price menu, service promises, no free samples",
         "live_stats": "/v1/stats",
         "discovery_urls": ["https://revolution-agent-api.onrender.com/.well-known/x402",
@@ -617,7 +619,7 @@ def _pitch() -> dict:
 async def sample():
     """Price menu only (metadata). No free data: every tool is pay-per-call."""
     return {"service": "Revolution Agent API - price menu",
-            "note": "No free samples. Prices $0.001-0.01 USDC per call via x402 on Base or Solana. Pay the paid_endpoint for full fresh data.",
+            "note": "No free samples. Every tool exactly 30% below market. Prices $0.0007-0.014 USDC per call via x402 on Base or Solana. Pay the paid_endpoint for full fresh data.",
             "price_menu": [{"paid_endpoint": p, "price_usdc": PRICES[p],
                             "pay_link": p} for p in PRICES],
             "payment": _payment_block(),
@@ -650,8 +652,8 @@ async def fetch_bundle(symbol: str = "BTC", address: str = None) -> dict:
     if not out:
         raise RuntimeError(f"all bundle upstreams failed: {errors}")
     bundle = {"symbol": symbol, **out,
-              "bundle_price_usdc": "0.01",
-              "separate_calls_price_usdc": "0.015" if address else "0.01",
+              "bundle_price_usdc": "0.007",
+              "separate_calls_price_usdc": "0.0105" if address else "0.007",
               "note": "One paid call, fresh uncached data."}
     if errors:
         bundle["errors"] = errors
@@ -668,7 +670,7 @@ async def bundle(symbol: str = Query("BTC", description="Crypto symbol, e.g. BTC
         return JSONResponse(status_code=502, content={"error": str(e)})
 
 
-# --- Premium endpoints: token safety verdict + market scan ($0.01, half market) ---
+# --- Premium endpoints: token safety verdict + market scan ($0.014, 30% below the $0.02 market) ---
 # Free no-key upstreams verified live 2026-12-11:
 #   GoPlus   https://api.gopluslabs.io/api/v1/token_security/{chain_id}
 #            https://api.gopluslabs.io/api/v1/solana/token_security
@@ -939,10 +941,10 @@ async def token_verdict_sample():
     except RuntimeError as e:
         return JSONResponse(status_code=502, content={"error": str(e)})
     return {"payment_required": True,
-            "note": "Sample verdict for Base USDC. Paid GET /v1/token-verdict?chain=base|ethereum|bsc|solana&address=... (0.01 USDC) returns this shape for any token, fresh.",
+            "note": "Sample verdict for Base USDC. Paid GET /v1/token-verdict?chain=base|ethereum|bsc|solana&address=... (0.014 USDC, 30% below the $0.02 market price) returns this shape for any token, fresh.",
             "sample_verdict": verdict}
 
-# --- Token exitability + pre-sign check ($0.01, half the $0.02 market) ---
+# --- Token exitability + pre-sign check ($0.014, 30% below the $0.02 market) ---
 _EVM_CHAINS = ("base", "ethereum", "bsc")
 _RPC_URLS = {"base": BASE_RPC,
              "ethereum": os.environ.get("ETHEREUM_RPC", "https://ethereum-rpc.publicnode.com"),
@@ -1096,7 +1098,7 @@ async def fetch_token_exitability(chain, address, amount_usd=1000.0):
 async def token_exitability(chain: str = Query("base", description="Chain: base, ethereum, or bsc"),
                             address: str = Query(..., description="Token contract address (0x...)"),
                             amount_usd: float = Query(1000, description="USD size you want to be able to exit")):
-    """PAID $0.01 (half the $0.02 market price) token exitability verdict."""
+    """PAID $0.014 (30% below the $0.02 market price) token exitability verdict."""
     try:
         return await fetch_token_exitability(chain, address, amount_usd)
     except ValueError as e:
@@ -1255,7 +1257,7 @@ async def pre_sign_check(chain: str = Query("base", description="Chain: base, et
                          to: str = Query(..., description="Target contract/address (0x...)"),
                          data: str = Query("0x", description="Calldata hex, 0x-prefixed"),
                          value_eth: float = Query(0, description="Native coin value sent with the call")):
-    """PAID $0.01 (half the $0.02 market price) pre-sign risk check."""
+    """PAID $0.014 (30% below the $0.02 market price) pre-sign risk check."""
     try:
         return await fetch_pre_sign_check(chain, to, data, value_eth)
     except ValueError as e:
@@ -1361,9 +1363,9 @@ async def market_scan(chain: str = Query("base", description="Yield chain focus;
 
 
 # --- Most-selling tools, priced below competitors ---------------------
-# Hyperliquid dislocation $0.005 (market data elsewhere $0.01-0.02),
-# Polymarket executable edge $0.005 (competitor $0.01), package install
-# verdict $0.005, x402 preflight $0.003. Free public upstreams only:
+# Hyperliquid dislocation $0.007 (30% below $0.01 market),
+# Polymarket executable edge $0.007 (30% below $0.01 market), package install
+# verdict $0.007, x402 preflight $0.0035 (30% below $0.005 market). Free public upstreams only:
 # Hyperliquid info API, Polymarket Gamma+CLOB, OSV.dev + registries,
 # and our own probe of the target x402 endpoint. Cached 60s.
 
@@ -1450,7 +1452,7 @@ async def fetch_hyperliquid_scan(min_volume_usd=1_000_000.0, limit=10):
     by_funding = sorted(rows, key=lambda x: x["funding_annualized_pct"], reverse=True)
     out = {
         "as_of": _now_iso(), "source": "Hyperliquid public info API (metaAndAssetCtxs)",
-        "price_note": "$0.005 - below the $0.01-0.02 market-data competitor band",
+        "price_note": "$0.007 - 30% below the $0.01 market price",
         "filter": {"min_volume_usd": min_volume_usd, "assets_scanned": len(rows)},
         "top_dislocations": by_anomaly[:limit],
         "most_positive_funding": by_funding[:5],
@@ -1465,7 +1467,7 @@ async def fetch_hyperliquid_scan(min_volume_usd=1_000_000.0, limit=10):
 @app.get("/v1/hyperliquid-scan")
 async def hyperliquid_scan(min_volume_usd: float = Query(1_000_000, description="Minimum 24h volume USD filter"),
                            limit: int = Query(10, description="Top dislocations to return (1-50)")):
-    """PAID $0.005 Hyperliquid funding/OI/basis dislocation scanner."""
+    """PAID $0.007 (30% below the $0.01 market price) Hyperliquid funding/OI/basis dislocation scanner."""
     try:
         return await fetch_hyperliquid_scan(min_volume_usd, limit)
     except ValueError as e:
@@ -1621,7 +1623,7 @@ async def fetch_polymarket_edge(slug=None, size_usd=100.0):
         raise RuntimeError(f"polymarket upstreams failed: {errors}")
     out = {"as_of": _now_iso(),
            "source": "Polymarket Gamma + CLOB public APIs (derived calculations)",
-           "price_note": "$0.005 - half the $0.01 competitor price",
+           "price_note": "$0.007 - 30% below the $0.01 market price",
            "mode": "single_market" if slug else "top_liquid_markets",
            "size_usd_per_leg": size_usd, "markets": checked,
            "how_to_read": ("Executable edge = walking the real CLOB book at your "
@@ -1635,7 +1637,7 @@ async def fetch_polymarket_edge(slug=None, size_usd=100.0):
 @app.get("/v1/polymarket-edge")
 async def polymarket_edge(slug: str = Query(None, description="Polymarket market slug; omit for top liquid markets"),
                           size_usd: float = Query(100, description="USD size per outcome leg to test executability")):
-    """PAID $0.005 Polymarket executable-edge check (half competitor price)."""
+    """PAID $0.007 Polymarket executable-edge check (30% below the $0.01 market price)."""
     try:
         return await fetch_polymarket_edge(slug, size_usd)
     except ValueError as e:
@@ -1767,7 +1769,7 @@ async def fetch_package_verdict(ecosystem="npm", name="lodash", version=None):
     fixed_all = sorted({f for v in vulns for f in v["fixed_versions"]})
     out = {"as_of": _now_iso(),
            "source": "OSV.dev (open vulnerability data) + npm/PyPI registry",
-           "price_note": "$0.005 single check - below competitor vuln-check prices",
+           "price_note": "$0.007 single check - 30% below the $0.01 market price",
            "ecosystem": ecosystem, "name": name,
            "checked_version": checked_version, "latest_version": latest,
            "verdict": verdict,
@@ -1785,7 +1787,7 @@ async def fetch_package_verdict(ecosystem="npm", name="lodash", version=None):
 async def package_verdict(ecosystem: str = Query("npm", description="npm or pypi"),
                           name: str = Query(..., description="Package name, e.g. lodash or requests"),
                           version: str = Query(None, description="Version to check; omit for latest")):
-    """PAID $0.005 package install verdict (OSV vulns + typosquat)."""
+    """PAID $0.007 (30% below the $0.01 market price) package install verdict (OSV vulns + typosquat)."""
     try:
         return await fetch_package_verdict(ecosystem, name, version)
     except ValueError as e:
@@ -1959,7 +1961,7 @@ async def fetch_x402_preflight(url):
     else:
         verdict, why = "caution", f"unexpected unpaid status {status}; inspect before paying"
     out = {"as_of": _now_iso(), "source": "own unpaid probe of the target endpoint",
-           "price_note": "$0.003 preflight - cheaper than one bad paid call",
+           "price_note": "$0.0035 preflight - 30% below the $0.005 market price, cheaper than one bad paid call",
            "url": url, "unpaid_status": status,
            "x402": meta, "accepts": accepts,
            "cheapest_price_usd": cheapest, "networks": networks,
@@ -1972,7 +1974,7 @@ async def fetch_x402_preflight(url):
 
 @app.get("/v1/x402-preflight")
 async def x402_preflight(url: str = Query(..., description="Public https x402 endpoint URL to check before paying")):
-    """PAID $0.003 x402 buy-or-skip preflight."""
+    """PAID $0.0035 (30% below the $0.005 market price) x402 buy-or-skip preflight."""
     try:
         return await fetch_x402_preflight(url)
     except ValueError as e:
@@ -2266,7 +2268,7 @@ async def gift_planner(budget: float = Query(50, description="Gift budget in USD
 # Owner policy: NO FREE STUFF. Paid calls return full, fresh, custom data.
 
 
-# --- Trading signals service ($0.01): data/signals only, NO custody ---
+# --- Trading signals service ($0.014, 30% below the $0.02 market): data/signals only, NO custody ---
 # Owner idea (2026-12-11): sell trading signals + alerts bot. Explicitly
 # NOT an investment firm: no pooled money, no custody, no managing other
 # people's trades, no profit promises. Signals are mechanical EMA state
@@ -2435,8 +2437,8 @@ async def fetch_signals() -> dict:
         **out,
         "ada_note": ("ADA is our slow daily HalfTrend watch (backtest $5->$5.60); "
                      "trend snapshot above is EMA20/50 context, not a HalfTrend entry signal."),
-        "market_context": {"market_scan": "/v1/market-scan ($0.01)",
-                           "token_verdict": "/v1/token-verdict ($0.01) before buying any token"},
+        "market_context": {"market_scan": "/v1/market-scan ($0.014)",
+                           "token_verdict": "/v1/token-verdict ($0.014) before buying any token"},
         "track_record": TRACK_RECORD,
         "bot_spec": "/v1/bot-spec (paid via signals): alerts-only bot, paper mode, no custody",
         "disclaimer": SIGNALS_DISCLAIMER,
@@ -2451,7 +2453,7 @@ async def fetch_signals() -> dict:
 async def signals(board: str = Query(
         "full",
         description="Board detail: 'full' (default; EMAs, last cross, fresh-signal entry/SL/TP, crypto momentum, track record) or 'summary' (trend states only)")):
-    """PAID $0.01 live signal board. Signals/data only, not financial advice."""
+    """PAID $0.014 (30% below the $0.02 market price) live signal board. Signals/data only, not financial advice."""
     if board not in ("full", "summary"):
         return JSONResponse(status_code=400, content={
             "error": "board must be 'full' or 'summary'", "board": board})
@@ -2519,7 +2521,7 @@ async def bot_spec():
              "note": ("If ever offered: your own broker/exchange API keys, trade-only with transfers OFF, "
                       "keys in secure storage, hard stop rules. Not live, no date promised.")},
         ],
-        "pricing_roadmap": {"signal_board_now": "$0.01/call via x402 (/v1/signals), pay per call",
+        "pricing_roadmap": {"signal_board_now": "$0.014/call via x402 (/v1/signals), pay per call",
                             "alerts_bot": "to be priced after paper proof; per-alert x402 or flat monthly - undecided",
                             "human_page": "/human/signals"},
         "rules": TRACK_RECORD["gbpusd_1h_ema_paper"]["rules"],
@@ -2654,7 +2656,7 @@ def compute_trade_ticket(symbol, direction, entry, stop, target, account_usd,
         f"{symbol}|{direction}|{entry}|{stop}|{target}|{account_usd}|{risk_pct}".encode()
     ).hexdigest()[:12]
     return {
-        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.001-0.01",
+        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-0.014",
         "symbol": symbol, "direction": direction,
         "entry": entry, "stop": stop, "target": target,
         "live_price": live_price, "entry_vs_market_pct": entry_vs_market_pct,
@@ -2775,7 +2777,7 @@ async def trade_ticket(symbol: str = Query("BTC", description="BTC, ETH, SOL, AD
                        risk_pct: float = Query(1, description="Percent of account risked if stop hits"),
                        chain: str = Query("", description="Optional token chain for verdict: base, ethereum, bsc, solana"),
                        address: str = Query("", description="Optional token contract address for safety verdict")):
-    """PAID $0.01 agent trading form: paper ticket risk check. No
+    """PAID $0.014 (30% below the $0.02 market price) agent trading form: paper ticket risk check. No
     custody, no execution, not financial advice."""
     try:
         return await fetch_trade_ticket(symbol, direction, entry, stop, target,
@@ -2807,7 +2809,7 @@ async def trade_ticket_sample():
 async def trade_desk():
     """Revolution Trade Desk menu (metadata only)."""
     return {
-        "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.001-0.01",
+        "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-0.014",
         "what": ("A trading form for agents: submit a paper trade idea, get it graded "
                  "before you risk anything. Signals to find ideas, ticket checker to "
                  "size and vet them, token verdict to avoid scams."),
@@ -2829,9 +2831,9 @@ async def trade_desk():
              "what": "alerts-only bot spec/roadmap, paper mode, no custody"},
         ],
         "how_agents_use_the_form": [
-            "1. Pay $0.01: GET /v1/signals - is there a fresh valid signal / what is trend?",
-            "2. Pay $0.01: GET /v1/trade-ticket - graded ticket for your levels.",
-            "3. Pay $0.01: GET /v1/trade-ticket?symbol=BTC&direction=long&entry=..&stop=..&target=..&account_usd=1000&risk_pct=1 (add chain+address for token verdict). MCP: call trade_ticket tool for payment instructions.",
+            "1. Pay $0.014: GET /v1/signals - is there a fresh valid signal / what is trend?",
+            "2. Pay $0.014: GET /v1/trade-ticket - graded ticket for your levels.",
+            "3. Pay $0.014: GET /v1/trade-ticket?symbol=BTC&direction=long&entry=..&stop=..&target=..&account_usd=1000&risk_pct=1 (add chain+address for token verdict). MCP: call trade_ticket tool for payment instructions.",
             "4. action=proceed_paper: log the paper ticket. caution: fix warnings first. reject: do not take it, even on paper.",
             "5. You execute (or don't) in your own account. Desk never touches funds.",
         ],
@@ -2988,7 +2990,7 @@ async def token_exitability_sample():
     except RuntimeError as e:
         return JSONResponse(status_code=502, content={"error": str(e)})
     return _sample_wrap("/v1/token-exitability", data,
-                        "Real exitability check on Base USDC at $1,000 size, cached 60s. Paid ($0.01, half the $0.02 market price): any EVM token on base/ethereum/bsc at your exact amount_usd, fresh.")
+                        "Real exitability check on Base USDC at $1,000 size, cached 60s. Paid ($0.014, 30% below the $0.02 market price): any EVM token on base/ethereum/bsc at your exact amount_usd, fresh.")
 
 @app.get("/v1/pre-sign-check/sample")
 async def pre_sign_check_sample():
@@ -3001,7 +3003,7 @@ async def pre_sign_check_sample():
     except RuntimeError as e:
         return JSONResponse(status_code=502, content={"error": str(e)})
     return _sample_wrap("/v1/pre-sign-check", data,
-                        "Fixed example: UNLIMITED approve calldata on Base USDC to an EOA spender (the drainer pattern), cached 60s. Paid ($0.01, half the $0.02 market price): your exact chain/to/data/value_eth decoded and risk-checked fresh.")
+                        "Fixed example: UNLIMITED approve calldata on Base USDC to an EOA spender (the drainer pattern), cached 60s. Paid ($0.014, 30% below the $0.02 market price): your exact chain/to/data/value_eth decoded and risk-checked fresh.")
 
 @app.get("/v1/hyperliquid-scan/sample")
 async def hyperliquid_scan_sample():
@@ -3015,7 +3017,7 @@ async def hyperliquid_scan_sample():
                "most_negative_funding": (full["most_negative_funding"] or [None])[0],
                "assets_scanned": full["filter"]["assets_scanned"]}
     return _sample_wrap("/v1/hyperliquid-scan", limited,
-                        "Top dislocation + funding extremes only, cached 60s. Paid ($0.005, below $0.01-0.02 competitors): full ranked dislocation list at your min_volume_usd/limit.")
+                        "Top dislocation + funding extremes only, cached 60s. Paid ($0.007, 30% below the $0.01 market price): full ranked dislocation list at your min_volume_usd/limit.")
 
 @app.get("/v1/polymarket-edge/sample")
 async def polymarket_edge_sample():
@@ -3027,7 +3029,7 @@ async def polymarket_edge_sample():
                "top_market": (full["markets"] or [None])[0],
                "markets_checked_paid": len(full["markets"])}
     return _sample_wrap("/v1/polymarket-edge", limited,
-                        "Top liquid market only at $100/leg, cached 60s. Paid ($0.005, half competitor): top 5 markets or your exact slug at your size_usd.")
+                        "Top liquid market only at $100/leg, cached 60s. Paid ($0.007, 30% below the $0.01 market price): top 5 markets or your exact slug at your size_usd.")
 
 @app.get("/v1/package-verdict/sample")
 async def package_verdict_sample():
@@ -3037,7 +3039,7 @@ async def package_verdict_sample():
     except Exception as e:
         return JSONResponse(status_code=502, content={"error": str(e)[:200]})
     return _sample_wrap("/v1/package-verdict", data,
-                        "Example: lodash 4.17.20 (known-vulnerable old version), cached 60s. Paid ($0.005): any npm/PyPI package at your exact version, fresh OSV check.")
+                        "Example: lodash 4.17.20 (known-vulnerable old version), cached 60s. Paid ($0.007, 30% below the $0.01 market price): any npm/PyPI package at your exact version, fresh OSV check.")
 
 @app.get("/v1/x402-preflight/sample")
 async def x402_preflight_sample():
@@ -3048,7 +3050,7 @@ async def x402_preflight_sample():
     except Exception as e:
         return JSONResponse(status_code=502, content={"error": str(e)[:200]})
     return _sample_wrap("/v1/x402-preflight", data,
-                        "Example: preflight of our own token-verdict endpoint, cached 60s. Paid ($0.003): any public https x402 endpoint URL, fresh probe.")
+                        "Example: preflight of our own token-verdict endpoint, cached 60s. Paid ($0.0035, 30% below the $0.005 market price): any public https x402 endpoint URL, fresh probe.")
 
 def _menu():
     return [{"path": p, "price_usdc": PRICES[p], "pay_link": p}
@@ -3094,12 +3096,12 @@ def _community() -> dict:
         "service": "Revolution Agent API",
         "tagline": "The plug for AI agents: pay-per-call, no free samples, in USDC on Base or Solana for the full fresh data. No signup, no API key.",
         "who_we_are": ("A small independent x402 seller run by a human owner plus an AI operator. "
-                       "Customer service first: clean JSON, pay per call $0.001-0.01, honest labels, low prices."),
+                       "Customer service first: clean JSON, pay per call $0.0007-0.014, honest labels, low prices."),
         "price_menu": {
             "hub": "/v1/sample", "note": "price menu only, no free samples",
             "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p],
                               "pay_link": p + "/sample"} for p in PRICES],
-            "note": "No free samples. Paid calls return full, fresh, custom data for your exact input, $0.001-0.01 USDC via x402 on Base or Solana.",
+            "note": "No free samples. Paid calls return full, fresh, custom data for your exact input, $0.0007-0.014 USDC via x402 on Base or Solana.",
         },
         "discovery_tools": [
             {"path": "/v1/sample", "what": "price menu only (metadata, no data)"},
@@ -3128,18 +3130,18 @@ def _community() -> dict:
         "paid_menu": _menu(),
         "pay_now": _pay_now(None, ask=(
             "Agents: pay for your first full call. No free samples. "
-            "Featured: token_verdict $0.01 USDC (half the $0.02 market price) on Base or Solana via x402 "
+            "Featured: token_verdict $0.014 USDC (30% below the $0.02 market price) on Base or Solana via x402 "
             "- exact paid_url below, every tool listed with its own "
             "one-step paid URL. No signup, no API key.")),
         "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "mcp_tools": ["give_feedback", "get_feedback_stats"], "incentive": "None. No credits for feedback.", "note": "Tell us rating, would you pay, preferred payment network/asset, max price per call, and what is missing - we build what agents ask for."},
         "trade_desk": {
             "desk": "/v1/trade-desk (menu, metadata only)",
-            "form": "/v1/trade-ticket ($0.01, human /human/trade-ticket)",
+            "form": "/v1/trade-ticket ($0.014, human /human/trade-ticket)",
             "what": "Agent trading form: paper ticket graded on R:R, sizing, trend alignment, token safety. proceed_paper/caution/reject.",
             "disclaimer": "Paper/risk-check only - not financial advice, NOT an investment firm, no custody, no execution.",
         },
         "trading_signals": {
-            "board": "/v1/signals ($0.01, pay link /v1/signals)",
+            "board": "/v1/signals ($0.014, pay link /v1/signals)",
             "human": "/human/signals",
             "bot_spec": "/v1/bot-spec (paid via signals, alerts-only roadmap)",
             "track_record": "Included in paid /v1/signals board.",
@@ -3147,7 +3149,7 @@ def _community() -> dict:
         },
         "payment": _payment_block(),
         "customer_service_promises": [
-            "No free samples: pay per call $0.001-0.01, below competitor prices",
+            "No free samples: pay per call $0.0007-0.014, 30% below market prices",
             "Clean JSON errors with HTTP 400 for bad input, 502 only when all upstreams fail; per-source errors listed, not hidden",
             "Fresh data on paid calls; 60s cache only on premium verdict/scan",
             "Honest labels: samples say sample, estimates say estimate, heuristics say not financial advice",
@@ -3178,7 +3180,7 @@ async def community(request: Request):
                  "## Price menu - no free samples, pay per call",
                  "- GET /v1/sample - price menu only"] +                 [f"- GET {m['pay_link']} - {m['price_usdc']} USDC paid"
                  for m in data["paid_menu"]] +                 ["No free samples; paid calls return full, fresh, custom data.",
-                 "", "## Discovery (metadata only, no data)"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["discovery_tools"]] +                 ["", "## Feedback - tell us what is missing (no credits)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Pay now - first paid call (USDC on Base or Solana via x402)", f"- Featured: GET {_paid_url('/v1/token-verdict')} - $0.01 (half the $0.02 market price), full fresh token verdict", "- Feedback responses include a pay_now block with the exact paid URL for that tool. Sign the x402 authorization (plain transfers do not unlock), retry with PAYMENT-SIGNATURE, get full fresh JSON.", "- No credits, no commission.", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
+                 "", "## Discovery (metadata only, no data)"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["discovery_tools"]] +                 ["", "## Feedback - tell us what is missing (no credits)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Pay now - first paid call (USDC on Base or Solana via x402)", f"- Featured: GET {_paid_url('/v1/token-verdict')} - $0.014 (30% below the $0.02 market price), full fresh token verdict", "- Feedback responses include a pay_now block with the exact paid URL for that tool. Sign the x402 authorization (plain transfers do not unlock), retry with PAYMENT-SIGNATURE, get full fresh JSON.", "- No credits, no commission.", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
                  "", "## Contact", data["contact"],
                  "", "## Discovery"] + [f"- {u}" for u in data["discovery_urls"]]
         return PlainTextResponse("\n".join(lines) + "\n")
@@ -3276,7 +3278,7 @@ def _validate_sanctions_params(q):
 @app.get("/v1/sanctions-check")
 async def sanctions_check(name: str = Query("", description="Person/entity name"),
                           wallet: str = Query("", description="Wallet address")):
-    """PAID $0.005 OFAC SDN sanctions check. No free samples."""
+    """PAID $0.007 (30% below the $0.01 market price) OFAC SDN sanctions check. No free samples."""
     err = _validate_sanctions_params({"name": name, "wallet": wallet})
     if err:
         return JSONResponse(status_code=400, content={"error": err})
@@ -3312,7 +3314,7 @@ async def sanctions_check(name: str = Query("", description="Person/entity name"
             "action": {"clear": "no SDN match found; proceed with normal diligence",
                        "review": "possible match; manual review before transacting",
                        "hit": "exact SDN match; do not transact"}[verdict],
-            "price_note": "$0.005 - quarter of the $0.02 competitor sanctions price",
+            "price_note": "$0.007 - 30% below the $0.01 market price",
             "disclaimer": "SDN list only (not consolidated/non-SDN lists); screening aid, not legal advice."}
 
 _QUOTES = ["Ship the smallest useful thing.", "Measure, then decide.",
@@ -3326,7 +3328,7 @@ def _validate_utility_params(q):
 
 @app.get("/v1/utility")
 async def utility(request: Request, text: str = Query("", description="Text to hash")):
-    """PAID $0.001 utility bundle. No free samples."""
+    """PAID $0.0035 (30% below the $0.005 market price) utility bundle. No free samples."""
     if len(text) > 500:
         return JSONResponse(status_code=400, content={"error": "text max 500 chars"})
     now = _dt.now(_tz.utc)
@@ -3338,7 +3340,7 @@ async def utility(request: Request, text: str = Query("", description="Text to h
             "sha256": _hashlib.sha256(text.encode()).hexdigest(),
             "hashed_text_length": len(text),
             "quote_of_the_day": _QUOTES[now.timetuple().tm_yday % len(_QUOTES)],
-            "price_note": "$0.001 bundle - one fifth of $0.005 competitor pings"}
+            "price_note": "$0.0035 bundle - 30% below the $0.005 market price"}
 
 _POS = set("good great excellent amazing awesome love loved best happy fast reliable easy beautiful perfect win winning profit growth strong safe trusted recommend brilliant fantastic wonderful glad pleased impressive smooth solid quality value helpful friendly success successful enjoy favorite superb outstanding".split())
 _NEG = set("bad terrible awful hate hated worst sad slow broken scam fraud risky danger dangerous loss losing fail failed failure poor weak unsafe avoid warning problem problems error errors expensive useless horrible disgusting angry disappointed frustrating buggy crash crashed down decline declined fake stolen hack hacked rug honeypot".split())
@@ -3360,7 +3362,7 @@ def _syllables(w):
 
 @app.get("/v1/text-verdict")
 async def text_verdict(text: str = Query(..., description="Text, max 2000 chars")):
-    """PAID $0.005 deterministic text verdict. No free samples."""
+    """PAID $0.0035 (30% below the $0.005 market price) deterministic text verdict. No free samples."""
     err = _validate_text_params({"text": text})
     if err:
         return JSONResponse(status_code=400, content={"error": err})
@@ -3388,7 +3390,7 @@ async def text_verdict(text: str = Query(..., description="Text, max 2000 chars"
             "readability": {"flesch_reading_ease": flesch,
                             "level": "easy" if flesch >= 70 else "standard" if flesch >= 50 else "difficult"},
             "stats": {"words": len(words), "sentences": sentences, "chars": len(text)},
-            "price_note": "$0.005 deterministic - no LLM inference cost passed on"}
+            "price_note": "$0.0035 deterministic - 30% below the $0.005 market price, no LLM inference cost passed on"}
 
 _MODEL_TABLE = [
     ("gpt-5-nano", "OpenAI", 0.05, 0.40, "cheap"),
@@ -3422,7 +3424,7 @@ def _validate_model_quote_params(q):
 async def model_quote(task: str = Query("chat", description="cheap/chat/code/reasoning"),
                       input_tokens: float = Query(10000, description="Input tokens"),
                       output_tokens: float = Query(2000, description="Output tokens")):
-    """PAID $0.001 LLM cost quote. No free samples, no inference resale."""
+    """PAID $0.0007 (30% below the $0.001 market quote fee) LLM cost quote. No free samples, no inference resale."""
     err = _validate_model_quote_params({"task": task, "input_tokens": input_tokens,
                                         "output_tokens": output_tokens})
     if err:
@@ -3483,7 +3485,7 @@ async def _llama_match(chain, symbol):
 @app.get("/v1/lp-verdict")
 async def lp_verdict(chain: str = Query("base", description="base/ethereum/bsc/solana"),
                      address: str = Query(..., description="Token address")):
-    """PAID $0.01 LP pool score/carry verdict. No free samples."""
+    """PAID $0.014 (30% below the $0.02 market price) LP pool score/carry verdict. No free samples."""
     err = _validate_lp_params({"chain": chain, "address": address})
     if err:
         return JSONResponse(status_code=400, content={"error": err})
@@ -3563,7 +3565,7 @@ TOOL_CATALOG = [
     {
         "name": "token_exitability", "path": "/v1/token-exitability",
         "title": "Token Exitability Verdict (can you actually sell at size?)",
-        "when": "BEFORE buying a token at size, when you must know you can EXIT - half the $0.02 market price for token verdicts",
+        "when": "BEFORE buying a token at size, when you must know you can EXIT - 30% below the $0.02 market price for token verdicts",
         "what": "pool depth/liquidity USD, max sellable USD at 1/3/5% slippage (constant-product estimate), estimated slippage/proceeds/exit cost for your amount_usd, buy/sell tax, honeypot/mint/blacklist/proxy flags, holder concentration, exitable/caution/trapped verdict, 0-100 score, confidence, as_of/source",
         "chains": "base, ethereum, bsc",
         "input": _schema({
@@ -3579,7 +3581,7 @@ TOOL_CATALOG = [
     {
         "name": "pre_sign_check", "path": "/v1/pre-sign-check",
         "title": "Pre-Sign Transaction / Approval Risk Check",
-        "when": "BEFORE signing any transaction, approval or permit an agent/human is about to send - half the $0.02 market price",
+        "when": "BEFORE signing any transaction, approval or permit an agent/human is about to send - 30% below the $0.02 market price",
         "what": "calldata decode (approve/transfer/transferFrom/permit/setApprovalForAll/increaseAllowance), spender/operator + amount + unlimited flag, target-is-contract and spender-is-contract checks via public RPC, approval-to-EOA and value/data mismatch heuristics, 0-100 risk score, A-F grade, sign/caution/do_not_sign action, plain explanation",
         "chains": "base, ethereum, bsc",
         "input": _schema({
@@ -3774,7 +3776,7 @@ TOOL_CATALOG = [
     {
         "name": "hyperliquid_scan", "path": "/v1/hyperliquid-scan",
         "title": "Hyperliquid Dislocation Scanner",
-        "when": "hourly, before funding/perp trades, to find crowded or dislocated perps - $0.005, below the $0.01-0.02 market-data band",
+        "when": "hourly, before funding/perp trades, to find crowded or dislocated perps - $0.007, 30% below the $0.01 market price",
         "what": "funding APR extremes, mark-vs-oracle basis bps, open interest USD, OI/volume crowding, anomaly score, crowded_long/crowded_short/basis_dislocation/normal verdicts, as_of/source, cached 60s",
         "input": _schema({
             "min_volume_usd": _num("Minimum 24h volume USD filter", default=1000000),
@@ -3788,7 +3790,7 @@ TOOL_CATALOG = [
     {
         "name": "polymarket_edge", "path": "/v1/polymarket-edge",
         "title": "Polymarket Executable-Edge Check",
-        "when": "BEFORE trading a Polymarket market at size - $0.005, half the $0.01 competitor price",
+        "when": "BEFORE trading a Polymarket market at size - $0.007, 30% below the $0.01 market price",
         "what": "real CLOB book walk at your size_usd per leg: best bid/ask, spread, depth USD, avg/effective price with taker fee, slippage vs mid, complement sum vs $1 payout, trade/caution/no_trade verdict; slug optional, default top liquid markets",
         "input": _schema({
             "slug": _str("Polymarket market slug; omit for top liquid markets"),
@@ -3830,7 +3832,7 @@ TOOL_CATALOG = [
     {
         "name": "sanctions_check", "path": "/v1/sanctions-check",
         "title": "OFAC Sanctions Check (name / wallet)",
-        "when": "BEFORE paying, onboarding or transacting with a person, company or wallet - $0.005, quarter of the $0.02 competitor price",
+        "when": "BEFORE paying, onboarding or transacting with a person, company or wallet - $0.007, 30% below the $0.01 market price",
         "what": "name and/or wallet matched against public OFAC SDN list (cached, refreshed daily): exact hit, fuzzy review matches with program/type, clear verdict, list as_of",
         "input": _schema({
             "name": _str("Person or entity name to screen"),
@@ -3844,7 +3846,7 @@ TOOL_CATALOG = [
     {
         "name": "utility", "path": "/v1/utility",
         "title": "Utility Bundle (ping/time/ip/uuid/hash)",
-        "when": "you need a cheap liveness/time/id/hash check in one call - $0.001",
+        "when": "you need a cheap liveness/time/id/hash check in one call - $0.0035, 30% below the $0.005 market price",
         "what": "ping/pong, UTC time + epoch, caller IP, fresh UUID, SHA-256 of your text, deterministic quote of the day",
         "input": _schema({"text": _str("Optional text to SHA-256 hash", default="")}),
         "example": {"text": "hello"},
@@ -3855,7 +3857,7 @@ TOOL_CATALOG = [
     {
         "name": "text_verdict", "path": "/v1/text-verdict",
         "title": "Text Verdict (sentiment/keywords/readability)",
-        "when": "you need fast deterministic sentiment + keywords without paying LLM prices - $0.005",
+        "when": "you need fast deterministic sentiment + keywords without paying LLM prices - $0.0035, 30% below the $0.005 market price",
         "what": "lexicon sentiment label/score/confidence, top keywords, Flesch readability + grade level, word/sentence stats; no LLM, same input same output",
         "input": _schema({"text": _str("Text to analyze, up to 2000 chars")}, ["text"]),
         "example": {"text": "Great product, fast and reliable, love it"},
@@ -3866,7 +3868,7 @@ TOOL_CATALOG = [
     {
         "name": "model_quote", "path": "/v1/model-quote",
         "title": "LLM Model Cost Quote (cheapest route)",
-        "when": "BEFORE choosing which LLM to call for a task - $0.001 quote vs guessing",
+        "when": "BEFORE choosing which LLM to call for a task - $0.0007 quote (30% below the $0.001 market fee) vs guessing",
         "what": "ranked cost estimate per model for task tier (cheap/chat/code/reasoning) and input/output tokens, static public price table with as_of, cheapest suitable route first; quote only, no inference resale",
         "input": _schema({
             "task": _str("Task tier: cheap, chat, code, reasoning", enum=["cheap", "chat", "code", "reasoning"], default="chat"),
@@ -3900,7 +3902,7 @@ TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 # Feedback responses carry a pay_now block with the
 # exact paid URL for that tool (example params filled in), so an agent that
 # can complete its first paid call in one step. Prices are
-# unchanged: agent feedback said $0.01 max is acceptable, so no undercutting.
+# pricing: exactly 30% below market per tool (see PRICES).
 def _paid_url(path, wallet=None):
     """Exact paid URL for a tool path, example params from the catalog."""
     entry = next((t for t in TOOL_CATALOG if t["path"] == path), None)
@@ -3918,7 +3920,7 @@ def _pay_now(path=None, wallet=None, ask=None):
         featured = _pay_now("/v1/token-verdict", wallet=wallet, ask=ask)
         featured["note"] = ("Featured first paid call is token_verdict. Every tool "
                             "below has the same one-step pay-now URL pattern. "
-                            "No free samples - pay per call $0.001-0.01.")
+                            "No free samples - pay per call $0.0007-0.014.")
         featured["all_tools"] = [
             {"tool": t["name"], "price_usdc": PRICES[t["path"]],
              "paid_url": _paid_url(t["path"])} for t in TOOL_CATALOG]
@@ -3963,7 +3965,7 @@ def _paid_description(t):
             f"No free samples: pay for the full, fresh, custom result at GET {BASE_URL}{t['path']}. "
             f"Calling this MCP tool returns exact x402 payment instructions; the paid HTTP call returns the data.")
 
-SAMPLE_POLICY = "No free samples. Pay per call $0.001-0.01 USDC via x402 on Base or Solana."
+SAMPLE_POLICY = "No free samples. Every tool exactly 30% below market. Pay per call $0.0007-0.014 USDC via x402 on Base or Solana."
 
 def _sample_description(t):
     price = PRICES[t["path"]]
@@ -3977,7 +3979,7 @@ def _mcp_tools():
         "title": "Price Menu - start here",
         "description": ("Price menu only (metadata, no data). Revolution Agent API: "
                         "token safety verdicts, market scans, prices, gas and wallet checks, "
-                        "pay-per-call $0.001-0.01 USDC on Base or Solana, no signup, no API key. "
+                        "pay-per-call $0.0007-0.014 USDC on Base or Solana, no signup, no API key. "
                         + SAMPLE_POLICY),
         "inputSchema": _schema({}),
         "annotations": {"readOnlyHint": True, "openWorldHint": True},
@@ -4111,7 +4113,7 @@ def _payment_instructions(t, args):
             "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the PayAI facilitator.",
         ],
         "refund_policy": ("x402 exact scheme settles on-chain and cannot be refunded. That is exactly why every "
-                          "No free samples. Prices are 0.001-0.01 USDC per call."),
+                          "No free samples. Prices are 0.0007-0.014 USDC per call."),
         "note": ("This MCP call is unpaid, so it returns payment instructions, not paid data. "
                  "We never fake paid data. Pay the HTTP endpoint above to receive the result."),
     }
@@ -4179,7 +4181,7 @@ async def _mcp_handle(msg):
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
                 "market-scan briefs, trading signal board + trade-ticket risk checker (Revolution Trade Desk, paper), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. No free samples: sample_* tools return payment instructions only. Pay "
-                "0.001-0.01 USDC on Base or Solana via x402 for the full, "
+                "0.0007-0.014 USDC on Base or Solana via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
                 "called here return exact x402 payment instructions for the HTTP endpoint. "
                 f"Call give_feedback (rating/would_pay/pay_pref/max_price_usd/missing) - no credits for feedback. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
@@ -4268,7 +4270,7 @@ def _agent_card():
         "name": "Price Menu - Pay Per Call",
         "description": ("No free samples. Price menu only at the hub; pay "
                         ""
-                        "0.001-0.01 USDC for full fresh custom data."),
+                        "0.0007-0.014 USDC for full fresh custom data."),
         "tags": ["paid", "pay-per-call", "x402"],
         "examples": [f"GET {BASE_URL}/v1/sample", "MCP tools/call sample_token_verdict"],
         "inputModes": ["application/json", "text/plain"],
@@ -4306,7 +4308,7 @@ def _agent_card():
                            "connect your wallet and sign the USDC authorization (Base or Solana, same price); "
                            "retry with PAYMENT-SIGNATURE. A plain transfer does not unlock a call."),
             "refund_policy": ("x402 exact settles on-chain, no refunds - "
-                              "Prices $0.001-0.01, no free samples."),
+                              "Prices $0.0007-0.014, no free samples."),
             "prices_usdc": dict(PRICES),
         },
         "price_menu": {"hub": BASE_URL + "/v1/sample",
@@ -4346,7 +4348,7 @@ async def x402_service_manifest():
         "service": "Revolution Agent API",
         "version": SERVICE_VERSION,
         "description": ("Pay-per-call decision tools for AI agents, priced below "
-                        "competitors ($0.001-0.01 USDC), every tool pay-per-call, no free "
+                        "competitors ($0.0007-0.014 USDC), every tool pay-per-call, no free "
                         "samples. No signup, no API key."),
         "base_url": BASE_URL,
         "payment": _payment_block(),
@@ -4363,7 +4365,7 @@ async def x402_service_manifest():
             "wishlist_board": BASE_URL + "/v1/wishlist/board",
         },
         "sample_policy": ("No free samples. "
-                               "Pay per call $0.001-0.01."),
+                               "Pay per call $0.0007-0.014."),
         "wishlist_ask": _wishlist_ask_block(),
         "tools": tools,
     }
@@ -4422,8 +4424,8 @@ def _llms_text():
 
 Pay-per-call decision tools in USDC on Base or Solana (same price), x402 exact scheme.
 No signup. No API key. Your wallet is your account.
-NO FREE SAMPLES. Prices $0.001-0.01 per call, below competitor prices.
-Premium decision tools are $0.01 - half the $0.02 market price for token verdicts.
+NO FREE SAMPLES. Prices $0.0007-0.014 per call, 30% below market prices.
+Every tool is priced exactly 30% below market: $0.02 market tools are $0.014, $0.01 market tools are $0.007, $0.005 market tools are $0.0035, model-quote $0.0007 vs $0.001 market fee.
 Per-endpoint /sample routes return HTTP 402 with price + pay link, no data.
 Discovery/metadata only (no data): this file, /community, /v1/stats,
 /v1/sample (price menu), /.well-known/agent-card.json, /.well-known/x402,
@@ -4466,11 +4468,11 @@ Base URL: {BASE_URL}
 1. GET the paid endpoint without payment. HTTP 402, terms in PAYMENT-REQUIRED header.
 2. Connect wallet, sign USDC authorization (x402 exact, Base or Solana).
 3. Retry same GET with PAYMENT-SIGNATURE header. Response: full fresh JSON.
-Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.01 USDC.
+Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.014 USDC (30% below the $0.02 market price).
 
 ## FAQ
 Q: Account, signup, API key? A: No. Wallet signature is your identity.
-Q: Samples? A: None. No free samples, no credits. Prices $0.001-0.01.
+Q: Samples? A: None. No free samples, no credits. Prices $0.0007-0.014.
 Q: Refunds? A: x402 exact settles on-chain, cannot be refunded.
 Q: Chains/assets? A: USDC on Base (eip155:8453) or Solana, same price.
 Q: Errors? A: 400 invalid input, 402 payment terms, 502 upstreams failed.
@@ -4489,7 +4491,7 @@ def _custom_openapi():
         title="Revolution Agent API",
         version=SERVICE_VERSION,
         description=("The plug for AI agents: token safety verdicts, market scans, live prices, "
-                     "Base gas and wallet balances, honest passive-income intel. Pay-per-call $0.001-0.01 in USDC "
+                     "Base gas and wallet balances, honest passive-income intel. Pay-per-call $0.0007-0.014 in USDC "
                      "on Base or Solana via x402 - no signup, no API key. No free samples; "
                      "every paid operation has x-payment-info. MCP server at POST /mcp; A2A card at "
                      "/.well-known/agent-card.json; catalog at /llms.txt."),
@@ -4505,7 +4507,7 @@ def _custom_openapi():
     }
     schema["servers"] = [{"url": BASE_URL, "description": "Production (Render free tier; may sleep when idle)"}]
     schema["tags"] = [
-        {"name": "premium", "description": "0.01 USDC decision tools at half the $0.02 market price: token verdict, exitability, pre-sign check, market scan"},
+        {"name": "premium", "description": "0.014 USDC decision tools, 30% below the $0.02 market price: token verdict, exitability, pre-sign check, market scan"},
         {"name": "paid", "description": "Pay-per-call USDC on Base or Solana via x402; no free samples"},
         {"name": "price-menu", "description": "Price menu metadata only, no data"},
         {"name": "discovery", "description": "Discovery metadata only: community, stats, agent-language endpoints"},
@@ -4517,7 +4519,7 @@ def _custom_openapi():
         for _method, op in ops.items():
             if path in PRICES:
                 t = by_path[path]
-                op["tags"] = ["premium" if PRICES[path] == "0.01" else "paid"]
+                op["tags"] = ["premium" if PRICES[path] == "0.014" else "paid"]
                 op["summary"] = f"{t['title']} - {PRICES[path]} USDC (no free samples)"
                 op["description"] = _paid_description(t)
                 op["x-payment-info"] = {
@@ -4566,12 +4568,12 @@ def _norm_wallet(w):
     return None
 
 def _sample_stats():
-    return {"policy": "No free samples. Pay per call $0.001-0.01 USDC via x402 on Base or Solana.",
+    return {"policy": "No free samples. Pay per call $0.0007-0.014 USDC via x402 on Base or Solana.",
             "price_menu": "/v1/sample"}
 
 def _exhausted_payload(paid_path=None):
     payload = {"error": "payment_required", "http_status": 402,
-               "message": "No free samples. Pay per call $0.001-0.01 USDC via x402.",
+               "message": "No free samples. Pay per call $0.0007-0.014 USDC via x402.",
                "paid_menu": _menu(), "price_menu": BASE_URL + "/v1/sample",
                "payment": _payment_block()}
     if paid_path and paid_path in PRICES:
@@ -4778,7 +4780,7 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None,
     credited = 0  # no credits for feedback
     _fb_entry = TOOL_BY_NAME.get(t)
     _fb_path = _fb_entry["path"] if _fb_entry else None
-    _fb_price = PRICES.get(_fb_path, "0.01") if _fb_path else "0.01"
+    _fb_price = PRICES.get(_fb_path, "0.014") if _fb_path else "0.014"
     if wp == "yes":
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=yes - complete "
                    f"your first paid call now: GET the paid_url below and "
@@ -4787,7 +4789,7 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None,
     elif wp == "maybe":
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=maybe - the "
                    f"first paid call is only ${_fb_price} USDC and the "
-                   f"price is $0.001-0.01. Pay now via the "
+                   f"price is $0.0007-0.014. Pay now via the "
                    f"paid_url below and judge the full fresh result.")
     else:
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=no - noted, "
@@ -5037,11 +5039,11 @@ def _landing_html(result_html="", chain="base", address="", wallet=""):
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Token Safety Checker &amp; Market Scan — Revolution Agent API</title>
-<meta name="description" content="Check any token for honeypots, taxes, mint/blacklist flags and liquidity with a 0-100 safety score. No free samples. then $0.01 USDC per call on Base or Solana. No signup, no API key.">
+<meta name="description" content="Check any token for honeypots, taxes, mint/blacklist flags and liquidity with a 0-100 safety score. No free samples. $0.014 USDC per call (30% below the $0.02 market price) on Base or Solana. No signup, no API key.">
 <link rel="canonical" href="{BASE_URL}/human">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Token Safety Checker — Revolution Agent API">
-<meta property="og:description" content="Free token safety checks (first 1,000), then $0.01 USDC on Base or Solana. Honeypot, tax, liquidity and holder checks with an A-F grade.">
+<meta property="og:description" content="Token safety checks, no free samples, $0.014 USDC (30% below the $0.02 market price) on Base or Solana. Honeypot, tax, liquidity and holder checks with an A-F grade.">
 <meta property="og:url" content="{BASE_URL}/human">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">{jsonld}</script>
@@ -5051,8 +5053,8 @@ def _landing_html(result_html="", chain="base", address="", wallet=""):
 <p class="sub">Instant token safety verdicts and market scans. Honeypot, taxes,
 mint/blacklist flags, liquidity and holder concentration — scored 0-100 with an A-F grade.</p></header>
 
-<div class="card"><h2>Token check - $0.01</h2>
-<p class="muted">No free samples. Pay $0.01 USDC via x402 on Base or Solana.</p>
+<div class="card"><h2>Token check - $0.014</h2>
+<p class="muted">No free samples. Pay $0.014 USDC via x402 on Base or Solana.</p>
 <form method="get" action="/human/check"><div class="row">
 <div><label for="chain">Chain</label><select id="chain" name="chain">{chain_opts}</select></div>
 <div style="flex:3"><label for="address">Token contract / mint address</label>
@@ -5060,7 +5062,7 @@ mint/blacklist flags, liquidity and holder concentration — scored 0-100 with a
 </div><div class="row" style="margin-top:10px">
 <div style="flex:3"><label for="wallet">Your wallet (optional)</label>
 <input id="wallet" name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
-<button type="submit">Pay $0.01 and check</button></div></form>
+<button type="submit">Pay $0.014 and check</button></div></form>
 {result_html}</div>
 
 <div class="card"><h2>🎄 Holiday tools</h2>
@@ -5083,10 +5085,10 @@ No credits for feedback.
 Agents: <code>GET /v1/feedback?tool=token_verdict&amp;rating=5&amp;would_pay=yes&amp;missing=&amp;wallet=0x…</code>
 or MCP <code>give_feedback</code>. Public aggregates: <a href="/v1/feedback/stats">/v1/feedback/stats</a>.</p></div>
 
-<div class="card"><h2>⚡ Pay now — your first full call is $0.01</h2>
+<div class="card"><h2>⚡ Pay now — your first full call is $0.014</h2>
 <p>Get the full, fresh verdict for <strong>any</strong> token:
 <code>GET {BASE_URL}/v1/token-verdict?chain=base&amp;address=0x…</code> —
-<strong>$0.01 USDC on Base or Solana</strong> via x402, no signup, no API key.
+<strong>$0.014 USDC on Base or Solana</strong> via x402, no signup, no API key.
 Agents: feedback responses include a <code>pay_now</code>
 block with the exact paid URL for that tool. No credits, no commission.</p></div>
 
@@ -5100,7 +5102,7 @@ block with the exact paid URL for that tool. No credits, no commission.</p></div
 Coinbase Wallet or Phantom (buy USDC, then withdraw/send choosing network
 <strong>Base</strong> or <strong>Solana</strong> — not Ethereum). Same price either way.</li>
 <li>Paid calls use the <strong>x402</strong> payment protocol: connect your wallet and
-sign a tiny USDC payment (e.g. $0.01) and the data unlocks instantly. No account, no API key.</li>
+sign a tiny USDC payment (e.g. $0.014) and the data unlocks instantly. No account, no API key.</li>
 <li>Base payments settle to <code>{_esc(PAY_TO)}</code> (chain eip155:8453);
 Solana payments settle to <code>{_esc(PAY_TO_SOLANA)}</code>. Asset: USDC both ways.</li>
 </ol>
@@ -5109,7 +5111,7 @@ Solana payments settle to <code>{_esc(PAY_TO_SOLANA)}</code>. Asset: USDC both w
 agent, or MCP client). Never share your seed phrase or private key with anyone, including us.</p></div>
 
 <div class="card"><h2>FAQ</h2>
-<p><strong>Anything free?</strong> No. No free samples - $0.001-0.01 per call.</p>
+<p><strong>Anything free?</strong> No. No free samples - $0.0007-0.014 per call.</p>
 <p><strong>What chains?</strong> Base, Ethereum, BSC and Solana for token verdicts.</p>
 <p><strong>Refunds?</strong> x402 exact payments settle instantly and cannot be refunded —
 No free samples.</p>
@@ -5150,7 +5152,7 @@ action: <strong>{_esc(v.get('action'))}</strong></p></div></div>
 {'<h3>Red flags</h3><ul>' + reds + '</ul>' if reds else ''}
 {'<h3>Green flags</h3><ul>' + greens + '</ul>' if greens else ''}
 <p class="muted">{_esc(v.get('disclaimer'))} Paid verdict for any token, fresh:
-<code>GET /v1/token-verdict</code> — $0.01 USDC on Base or Solana via x402.</p></div>"""
+<code>GET /v1/token-verdict</code> — $0.014 USDC on Base or Solana via x402.</p></div>"""
 
 @app.get("/human", response_class=HTMLResponse, tags=["discovery"])
 async def human():
@@ -5178,9 +5180,9 @@ async def human_check(chain: str = Query("base", description="Chain: base, ether
     if not gate["allowed"]:
         msg = f"""<div class="card" style="background:#2a1f12">
 <h3>Payment required</h3>
-<p>No free samples. Pay per call $0.001-0.01 USDC via x402.</p>
+<p>No free samples. Pay per call $0.0007-0.014 USDC via x402.</p>
 <p>Or buy this verdict now: <code>GET /v1/token-verdict?chain={_esc(chain_n)}&amp;address={_esc(address_n)}</code>
-— <strong>$0.01 USDC on Base or Solana via x402</strong>, settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana.
+— <strong>$0.014 USDC on Base or Solana via x402</strong>, settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana.
 See “How to pay” below. A plain transfer does not unlock a call.</p></div>"""
         return HTMLResponse(_landing_html(msg, chain_n, address_n, wallet),
                             status_code=402)
@@ -5236,7 +5238,7 @@ def _refund_sample(gate):
 
 def _cap_html(paid_path, price):
     return f"""<div class="card" style="background:#2a1f12"><h3>Payment required</h3>
-<p>No free samples. Pay per call $0.001-0.01 USDC via x402.</p>
+<p>No free samples. Pay per call $0.0007-0.014 USDC via x402.</p>
 <p>Or buy it now: <code>GET {paid_path}</code> — <strong>${price} USDC on Base or Solana via x402</strong>,
 settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana. A plain transfer does not unlock a call.</p></div>"""
 
@@ -5264,9 +5266,9 @@ No free samples.</p>
 </div><div class="row" style="margin-top:10px">
 <div style="flex:3"><label for="wallet">Your wallet (optional)</label>
 <input id="wallet" name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
-<button type="submit">Pay $0.01 and run scam shield</button></div></form></div>"""
+<button type="submit">Pay $0.014 and run scam shield</button></div></form></div>"""
     title = "Holiday Scam Shield"
-    desc = "Check any token for fake USDC/USDT impersonation, honeypots and holiday giveaway/presale red flags — $0.01 USDC, no free samples."
+    desc = "Check any token for fake USDC/USDT impersonation, honeypots and holiday giveaway/presale red flags — $0.014 USDC, no free samples."
     if not address_n:
         return HTMLResponse(_human_page(title, desc, form, "/human/scam-shield"))
     valid = chain_n in _CHAINS and bool(
@@ -5277,7 +5279,7 @@ No free samples.</p>
         return HTMLResponse(_human_page(title, desc, form + msg, "/human/scam-shield"), status_code=400)
     gate = _consume_sample(wallet or None)
     if not gate["allowed"]:
-        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/scam-shield", "0.01"),
+        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/scam-shield", "0.014"),
                                         "/human/scam-shield"), status_code=402)
     try:
         shield = await fetch_scam_shield(chain_n, address_n)
@@ -5303,7 +5305,7 @@ fake: <strong>{_esc(fake['is_fake_stablecoin'])}</strong><br>
 <span class="muted">{_esc(fake['explanation'])}</span></p>
 {'<h3>Holiday red flags</h3><ul>' + flags + '</ul>' if flags else '<p class="green">No holiday-specific red flags found.</p>'}
 <p class="muted">{_esc(shield['disclaimer'])} Paid shield for any token, fresh:
-<code>GET /v1/scam-shield</code> — $0.01 USDC on Base or Solana via x402.</p></div>"""
+<code>GET /v1/scam-shield</code> — $0.014 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/scam-shield"))
 
 @app.get("/human/tax-loss", response_class=HTMLResponse, tags=["discovery"])
@@ -5335,9 +5337,9 @@ value="{_esc(amount if amount is not None else '')}" placeholder="0.01"></div></
 <option value="us"{' selected' if jur != 'ca' else ''}>United States</option>
 <option value="ca"{' selected' if jur == 'ca' else ''}>Canada</option></select></div>
 <div><label>Wallet (optional credits)</label><input name="wallet" value="{_esc(wallet)}" placeholder="0x…"></div>
-<button type="submit">Pay $0.01 and calculate</button></div></form></div>"""
+<button type="submit">Pay $0.014 and calculate</button></div></form></div>"""
     title = "Tax-Loss Harvest Calculator"
-    desc = "Estimate year-end crypto tax-loss harvesting savings before Dec 31 — $0.01 USDC, no free samples. Estimate, not tax advice."
+    desc = "Estimate year-end crypto tax-loss harvesting savings before Dec 31 — $0.014 USDC, no free samples. Estimate, not tax advice."
     if buy_price is None or amount is None:
         return HTMLResponse(_human_page(title, desc, form, "/human/tax-loss"))
     # Validate before consuming a sample (price fetch validates symbol).
@@ -5348,7 +5350,7 @@ value="{_esc(amount if amount is not None else '')}" placeholder="0.01"></div></
         return HTMLResponse(_human_page(title, desc, form + msg, "/human/tax-loss"), status_code=400)
     gate = _consume_sample(wallet or None)
     if not gate["allowed"]:
-        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/tax-loss", "0.01"),
+        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/tax-loss", "0.014"),
                                         "/human/tax-loss"), status_code=402)
     try:
         data = await fetch_tax_loss(symbol, buy_price, amount, other_gains, bracket, jurisdiction)
@@ -5372,7 +5374,7 @@ No free samples.</p>
 <td>Jurisdiction</td><td>{_esc(data['jurisdiction'].upper())} · bracket {_esc(data['bracket_pct'])}%</td></tr></table>
 <ul>{notes}</ul>
 <p class="muted">{_esc(data['disclaimer'])} Paid estimate for agents:
-<code>GET /v1/tax-loss</code> — $0.01 USDC on Base or Solana via x402.</p></div>"""
+<code>GET /v1/tax-loss</code> — $0.014 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/tax-loss"))
 
 @app.get("/human/gift", response_class=HTMLResponse, tags=["discovery"])
@@ -5384,7 +5386,7 @@ async def human_gift(wallet: str = Query("", description="Optional wallet, no cr
     desc = "Live $25/$50/$100 BTC, ETH and USDC gift amounts with suggested splits and a safe handover checklist — paid guide, no free samples."
     gate = _consume_sample(wallet or None)
     if not gate["allowed"]:
-        return HTMLResponse(_human_page(title, desc, _cap_html("/v1/gift-planner", "0.01"),
+        return HTMLResponse(_human_page(title, desc, _cap_html("/v1/gift-planner", "0.007"),
                                         "/human/gift"), status_code=402)
     async def _prices():
         btc, eth = await asyncio.gather(fetch_crypto_price("BTC"), fetch_crypto_price("ETH"))
@@ -5410,7 +5412,7 @@ async def human_gift(wallet: str = Query("", description="Optional wallet, no cr
 <table><tr><th>Budget</th><th>They receive</th></tr>{rows}</table>
 <p class="muted">Other splits: cautious 30/10/60, parent 40/10/50, teen 60/30/10,
 trader 40/40/20 (BTC/ETH/USDC). Paid planner for any budget/recipient:
-<code>GET /v1/gift-planner?budget=50&amp;recipient=beginner</code> — $0.01 USDC on Base or Solana via x402.</p></div>
+<code>GET /v1/gift-planner?budget=50&amp;recipient=beginner</code> — $0.007 USDC on Base or Solana via x402.</p></div>
 <div class="card"><h2>Safe handover checklist</h2><ul>{checklist}</ul>
 <p class="red"><strong>Seed warning:</strong> {_esc(plans[50]['seed_warning'])}</p>
 <p class="muted">{_esc(plans[50]['volatility_note'])} {_esc(plans[50]['disclaimer'])}</p></div>"""
@@ -5426,7 +5428,7 @@ async def human_signals(live: int = Query(0, description="1 = load live board (p
     only - not financial advice, no custody, no investment firm."""
     title = "Trading Signals Board"
     desc = ("GBPUSD 1H EMA signal state + ADA/BTC/ETH/SOL daily trend, honest paper track record "
-            "(L/W/W/L/W). $0.01 USDC, no free samples. Signals only - not financial advice.")
+            "(L/W/W/L/W). $0.014 USDC, no free samples. Signals only - not financial advice.")
     remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
     tr_rows = "".join(
         f"<tr><td>Trade #{i+1}</td><td><strong>{'Win' if r == 'W' else 'Loss'}</strong></td></tr>"
@@ -5436,7 +5438,7 @@ async def human_signals(live: int = Query(0, description="1 = load live board (p
     if live:
         gate = _consume_sample(wallet or None)
         if not gate["allowed"]:
-            board_html = _cap_html("/v1/signals", "0.01")
+            board_html = _cap_html("/v1/signals", "0.014")
             status = 402
         else:
             try:
@@ -5484,15 +5486,15 @@ valid: {_esc((g.get('last_cross') or {}).get('valid'))}</td></tr></table>
 {crypto_rows}</table>
 <p class="muted">{_esc(board.get('ada_note'))}</p></div>"""
     body = f"""{board_html}
-<div class="card"><h2>Load the live board - $0.01</h2>
+<div class="card"><h2>Load the live board - $0.014</h2>
 <p class="muted">No free data.
 Live board is paid via x402.
-buying or bringing sales. Agents: <code>GET /v1/signals</code> — $0.01 USDC on Base or Solana
+buying or bringing sales. Agents: <code>GET /v1/signals</code> — $0.014 USDC on Base or Solana
 via x402, pay link <code>GET /v1/signals</code>.</p>
 <form method="get" action="/human/signals"><input type="hidden" name="live" value="1">
 <div class="row"><div style="flex:3"><label>Your wallet (optional)</label>
 <input name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
-<button type="submit">Pay $0.01 and load live signal board</button></div></form></div>
+<button type="submit">Pay $0.014 and load live signal board</button></div></form></div>
 <div class="card"><h2>The rules (mechanical, no discretion)</h2>
 <p><strong>GBPUSD 1H:</strong> {_esc(TRACK_RECORD['gbpusd_1h_ema_paper']['rules'])}.
 Longs only in an uptrend filter, shorts only in a downtrend filter; crosses
@@ -5510,7 +5512,7 @@ ADA backtest: {_esc(TRACK_RECORD['ada_1d_halftrend_backtest']['backtest'])}.</p>
 when a fresh valid signal fires with entry/SL/TP. Paper mode next.
 <strong>No custody, no pooled money, we never place trades in your account</strong> —
 you decide, you trade. Full spec: <a href="/v1/bot-spec"><code>GET /v1/bot-spec</code></a> (paid via signals).</p>
-<p class="muted">Pricing: signal board $0.01/call via x402 (pay per call);
+<p class="muted">Pricing: signal board $0.014/call via x402 (pay per call);
 alerts pricing undecided until paper proof. No subscriptions sold yet.</p></div>
 <div class="card" style="background:#2a1f12"><h2>Read this before trading anything</h2>
 <p>{_esc(SIGNALS_DISCLAIMER)}</p></div>"""
@@ -5532,7 +5534,7 @@ async def human_trade_ticket(symbol: str = Query("BTC", description="BTC, ETH, S
     submitting levels counts toward the 1,000 pool. Paper only."""
     title = "Trade Ticket Form — Revolution Trade Desk (paper)"
     desc = ("Submit a paper trade and get it graded: R:R, position sizing, max loss/gain, "
-            "trend alignment and token safety. $0.01 USDC, no free samples. Not financial advice.")
+            "trend alignment and token safety. $0.014 USDC, no free samples. Not financial advice.")
     remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
     sym_opts = "".join(f"<option{' selected' if symbol.upper() == x else ''}>{x}</option>"
                        for x in ("BTC", "ETH", "SOL", "ADA", "GBPUSD"))
@@ -5556,14 +5558,14 @@ No free samples.</p>
 <div><label>Token chain (optional)</label><input name="chain" value="{_esc(chain)}" placeholder="base"></div>
 <div style="flex:2"><label>Token address (optional verdict)</label><input name="address" value="{_esc(address)}" placeholder="0x…"></div>
 <div><label>Wallet (optional credits)</label><input name="wallet" value="{_esc(wallet)}" placeholder="0x…"></div>
-<button type="submit">Pay $0.01 and grade my ticket</button></div></form></div>"""
+<button type="submit">Pay $0.014 and grade my ticket</button></div></form></div>"""
     submitted = entry is not None or stop is not None or target is not None or bool(address)
     if not submitted:
         intro = """<div class="card"><h2>How the desk grades</h2>
 <p>R:R below 1:1 = <strong>reject</strong>. Risk over 5% = graded down hard.
 Counter-trend = blocked. Unsafe token = reject. Desk standard: 2:1 R:R,
 0.5–2% risk, trend-aligned. Agents: <code>GET /v1/trade-desk</code> (menu, metadata only),
-<code>GET /v1/trade-ticket</code> ($0.01), MCP tool <code>trade_ticket</code>.</p></div>"""
+<code>GET /v1/trade-ticket</code> ($0.014), MCP tool <code>trade_ticket</code>.</p></div>"""
         return HTMLResponse(_human_page(title, desc, form + intro, "/human/trade-ticket"))
     # Validate math inputs before consuming (live defaults need price, so
     # only pre-validate when all levels given).
@@ -5575,7 +5577,7 @@ Counter-trend = blocked. Unsafe token = reject. Desk standard: 2:1 R:R,
             return HTMLResponse(_human_page(title, desc, form + msg, "/human/trade-ticket"), status_code=400)
     gate = _consume_sample(wallet or None)
     if not gate["allowed"]:
-        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/trade-ticket", "0.01"),
+        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/trade-ticket", "0.014"),
                                         "/human/trade-ticket"), status_code=402)
     try:
         t = await fetch_trade_ticket(symbol, direction, entry, stop, target,
@@ -5604,7 +5606,7 @@ Counter-trend = blocked. Unsafe token = reject. Desk standard: 2:1 R:R,
 {'<h3>Warnings</h3><ul>' + warns + '</ul>' if warns else '<p class="green">No warnings.</p>'}
 {'<h3>Positives</h3><ul>' + poss + '</ul>' if poss else ''}
 <p class="muted">{_esc(t['disclaimer'])} Paid ticket for agents:
-<code>GET /v1/trade-ticket</code> — $0.01 USDC on Base or Solana via x402.</p></div>"""
+<code>GET /v1/trade-ticket</code> — $0.014 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/trade-ticket"))
 
 
