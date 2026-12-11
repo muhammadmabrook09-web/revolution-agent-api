@@ -59,6 +59,7 @@ routes = {
     "GET /v1/scam-shield": route("$0.02", "Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. Free sample at /v1/scam-shield/sample."),
     "GET /v1/tax-loss": route("$0.02", "Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. Free sample at /v1/tax-loss/sample."),
     "GET /v1/signals": route("$0.02", "Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. Free sample at /v1/signals/sample."),
+    "GET /v1/trade-ticket": route("$0.02", "Agent trade-ticket risk checker (paper only): submit symbol, direction, entry, stop, target, account and risk pct; returns live price, R:R, position size for your risk budget, max loss/gain, trend alignment, token verdict if address given, warnings, A-F grade and proceed_paper/caution/reject. No custody, no execution, not financial advice. Free sample at /v1/trade-ticket/sample."),
     "GET /v1/gift-planner": route("$0.01", "Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. Free sample at /v1/gift-planner/sample."),
 }
 
@@ -76,6 +77,7 @@ PRICES = {
     "/v1/tax-loss": "0.02",
     "/v1/gift-planner": "0.01",
     "/v1/signals": "0.02",
+    "/v1/trade-ticket": "0.02",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -109,7 +111,7 @@ def _record(request, response):
         counts = _path_counts(path)
         counts["requests"] += 1
         if path == "/v1/sample" or path.endswith("/sample") or (
-                path in ("/human/check", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals")
+                path in ("/human/check", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals", "/human/trade-ticket")
                 and response.status_code == 200
                 and (path == "/human/gift" or request.url.query)):
             _stats["free_sample_hits"] += 1
@@ -179,7 +181,7 @@ async def x402_mw(request: Request, call_next):
 
 SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
 FREE_ENDPOINTS = [{"path": p, "price_usdc": "0", "free": True} for p in
-                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec"]]
+                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk"]]
 
 @app.get("/")
 async def root(request: Request):
@@ -207,7 +209,7 @@ def _discovery():
             "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
-            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/human/signals", "/.well-known/agent-card.json", "/llms.txt"]] +
+            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk", "/human/signals", "/human/trade-ticket", "/.well-known/agent-card.json", "/llms.txt"]] +
                          [{"path": "/mcp", "method": "POST", "price_usdc": "0", "free": True,
                            "note": "MCP server: free sample tools callable free; paid tools return x402 payment instructions"}] +
                          [{"path": p.split(" ", 1)[1], "method": "GET",
@@ -1354,6 +1356,326 @@ async def bot_spec():
     }
 
 
+# --- Revolution Trade Desk (paper): agent trading form / ticket checker ---
+# Paper/risk-check ONLY. No custody, no execution, no pooled funds, no
+# investment firm. The desk grades YOUR ticket; you decide, you trade
+# in your own account (or stay on paper).
+TRADE_DESK_DISCLAIMER = ("Paper trade-ticket risk check only. NOT financial advice, NOT an "
+                         "investment firm, no custody, no pooled/investor money, we never "
+                         "execute or manage trades. Grades are mechanical heuristics on "
+                         "your inputs + public data; markets can gap through stops and "
+                         "you can lose more than the planned max loss. Verify prices on "
+                         "your own venue before any real trade.")
+
+def _ticket_grade(score):
+    return "A" if score >= 85 else "B" if score >= 70 else "C" if score >= 55 else "D" if score >= 40 else "F"
+
+def compute_trade_ticket(symbol, direction, entry, stop, target, account_usd,
+                         risk_pct, live_price=None, trend=None, verdict=None,
+                         volatility_pct=None):
+    """Pure ticket math + grading. Raises ValueError on invalid inputs.
+    trend: 'up'/'down'/'mixed'/'long_only'/'short_only'/None.
+    verdict: token-verdict dict or None. volatility_pct: typical daily
+    move % if known (stop-tightness check)."""
+    symbol = (symbol or "").strip().upper()
+    direction = (direction or "").strip().lower()
+    if direction in ("buy", "long"):
+        direction = "long"
+    elif direction in ("sell", "short"):
+        direction = "short"
+    else:
+        raise ValueError("direction must be long or short")
+    if not symbol or len(symbol) > 12:
+        raise ValueError("symbol required, e.g. BTC, ETH, SOL, ADA, GBPUSD")
+    for name, v in (("entry", entry), ("stop", stop), ("target", target),
+                    ("account_usd", account_usd), ("risk_pct", risk_pct)):
+        if v is None or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
+            raise ValueError(f"{name} must be a number")
+    if entry <= 0 or stop <= 0 or target <= 0:
+        raise ValueError("entry, stop and target must be > 0")
+    if account_usd <= 0:
+        raise ValueError("account_usd must be > 0")
+    if risk_pct <= 0 or risk_pct > 100:
+        raise ValueError("risk_pct must be > 0 and <= 100 (percent of account risked if stop hits)")
+    if direction == "long" and not (stop < entry < target):
+        raise ValueError("long ticket needs stop < entry < target")
+    if direction == "short" and not (target < entry < stop):
+        raise ValueError("short ticket needs target < entry < stop")
+    risk_per_unit = abs(entry - stop)
+    reward_per_unit = abs(target - entry)
+    rr = reward_per_unit / risk_per_unit if risk_per_unit else 0.0
+    risk_budget = account_usd * risk_pct / 100.0
+    units = risk_budget / risk_per_unit if risk_per_unit else 0.0
+    notional = units * entry
+    max_loss = units * risk_per_unit          # == risk_budget by construction
+    max_gain = units * reward_per_unit
+    def dist(price):
+        return round((price / entry - 1) * 100, 4) if entry else None
+    warnings, positives = [], []
+    score = 100
+    if rr < 1:
+        score -= 35; warnings.append(f"R:R {rr:.2f} is below 1:1 - you risk more than you stand to gain; most desks reject this")
+    elif rr < 1.5:
+        score -= 15; warnings.append(f"R:R {rr:.2f} is thin (<1.5); fees/slippage eat thin edges")
+    elif rr >= 2:
+        positives.append(f"R:R {rr:.2f} >= 2:1, desk standard")
+    if risk_pct > 5:
+        score -= 30; warnings.append(f"risk_pct {risk_pct}% risks over 5% of account on one paper ticket - a few losses in a row cripple the account")
+    elif risk_pct > 2:
+        score -= 15; warnings.append(f"risk_pct {risk_pct}% is aggressive (>2%); pros usually risk 0.5-2% per trade")
+    elif risk_pct <= 1:
+        positives.append(f"risk_pct {risk_pct}% is conservative desk sizing")
+    if notional > account_usd:
+        lev = notional / account_usd
+        if lev > 5:
+            score -= 20; warnings.append(f"position notional is {lev:.1f}x account (leverage); liquidation/gap risk not modelled here")
+        else:
+            score -= 8; warnings.append(f"position notional is {lev:.1f}x account - implies leverage/margin; check your venue allows it")
+    stop_pct = risk_per_unit / entry * 100
+    if volatility_pct and stop_pct < volatility_pct * 0.5:
+        score -= 15; warnings.append(f"stop is {stop_pct:.2f}% away, tight vs typical daily move ~{volatility_pct:.2f}% - noise may stop you out")
+    entry_vs_market_pct = None
+    if live_price:
+        entry_vs_market_pct = round((entry / live_price - 1) * 100, 4)
+        if abs(entry_vs_market_pct) > 5:
+            score -= 15; warnings.append(f"entry is {entry_vs_market_pct:+.2f}% from live market - stale or far limit; re-check before paper fill")
+        elif abs(entry_vs_market_pct) > 2:
+            score -= 7; warnings.append(f"entry is {entry_vs_market_pct:+.2f}% from live market")
+        else:
+            positives.append("entry is close to live market price")
+    trend_alignment = "unknown"
+    if trend:
+        t = str(trend).lower()
+        aligned = (direction == "long" and t in ("up", "long_only")) or \
+                  (direction == "short" and t in ("down", "short_only"))
+        counter = (direction == "long" and t in ("down", "short_only")) or \
+                  (direction == "short" and t in ("up", "long_only"))
+        if aligned:
+            trend_alignment = "aligned"; positives.append(f"direction aligns with trend ({t})")
+        elif counter:
+            trend_alignment = "counter_trend"; score -= 20
+            warnings.append(f"counter-trend ticket: {direction} against {t} trend filter - our desk blocks these")
+        else:
+            trend_alignment = "mixed"; score -= 5
+            warnings.append(f"trend is {t} - no clear edge either way")
+    verdict_summary = None
+    if verdict:
+        vs = verdict.get("safety_score")
+        verdict_summary = {"safety_score": vs, "grade": verdict.get("grade"),
+                           "action": verdict.get("action"),
+                           "token_name": verdict.get("token_name"),
+                           "token_symbol": verdict.get("token_symbol")}
+        if verdict.get("action") == "avoid" or (isinstance(vs, (int, float)) and vs < 40):
+            score -= 40; warnings.append("token verdict says AVOID (honeypot/scam risk) - desk rejects tickets on unsafe tokens")
+        elif isinstance(vs, (int, float)) and vs < 70:
+            score -= 15; warnings.append(f"token safety score {vs}/100 is mediocre - size down or skip")
+        elif isinstance(vs, (int, float)):
+            positives.append(f"token safety score {vs}/100 ({verdict.get('grade')})")
+    score = max(0, min(100, score))
+    grade = _ticket_grade(score)
+    action = ("reject" if score < 40 or rr < 1 or
+              (verdict and verdict.get("action") == "avoid")
+              else "caution" if score < 70 or trend_alignment == "counter_trend"
+              else "proceed_paper")
+    import hashlib as _hl
+    ticket_id = "RTD-" + _hl.sha256(
+        f"{symbol}|{direction}|{entry}|{stop}|{target}|{account_usd}|{risk_pct}".encode()
+    ).hexdigest()[:12]
+    return {
+        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)",
+        "symbol": symbol, "direction": direction,
+        "entry": entry, "stop": stop, "target": target,
+        "live_price": live_price, "entry_vs_market_pct": entry_vs_market_pct,
+        "distance_from_entry_pct": {"stop": dist(stop), "target": dist(target)},
+        "risk_reward": round(rr, 3), "risk_reward_label": f"1:{rr:.2f}",
+        "account_usd": account_usd, "risk_pct": risk_pct,
+        "risk_budget_usd": round(risk_budget, 2),
+        "position_units": round(units, 8),
+        "position_notional_usd": round(notional, 2),
+        "leverage_implied_x": round(notional / account_usd, 3) if account_usd else None,
+        "max_loss_usd": round(max_loss, 2), "max_gain_usd": round(max_gain, 2),
+        "trend": trend, "trend_alignment": trend_alignment,
+        "token_verdict": verdict_summary,
+        "volatility_daily_pct": volatility_pct,
+        "warnings": warnings, "positives": positives,
+        "score": score, "grade": grade, "action": action,
+        "paper_rules": ["Paper only: record the ticket, do not chase if price runs away",
+                        "Stop and target are fixed at ticket time - no moving the stop wider",
+                        "3 losses in a row or -40% paper equity = desk stops and reviews",
+                        "You place any real trade yourself, in your own account; we never touch funds"],
+        "disclaimer": TRADE_DESK_DISCLAIMER,
+    }
+
+async def fetch_trade_ticket(symbol="BTC", direction="long", entry=None, stop=None,
+                             target=None, account_usd=1000.0, risk_pct=1.0,
+                             chain="", address=""):
+    """Live ticket: price + trend (+ verdict if address). Graceful errors."""
+    from datetime import datetime, timezone
+    symbol_n = (symbol or "BTC").strip().upper()
+    chain_n = (chain or "").strip().lower()
+    address_n = (address or "").strip()
+    errors = {}
+    live_price, trend, volatility = None, None, None
+    verdict = None
+    # Validate direction/numbers early via compute with placeholders later;
+    # first resolve live price/trend.
+    if symbol_n == "GBPUSD":
+        try:
+            board = await fetch_signals()
+            g = board.get("gbpusd_1h_ema") or {}
+            live_price = g.get("price_last_close")
+            trend = g.get("trend_filter")
+        except Exception as e:
+            errors["gbpusd"] = f"{type(e).__name__}: {e}"
+    elif address_n:
+        try:
+            verdict = await fetch_token_verdict(chain_n or "base", address_n)
+            live_price = verdict.get("price_usd")
+            if verdict.get("token_symbol"):
+                symbol_n = str(verdict["token_symbol"]).upper()
+        except ValueError:
+            raise
+        except Exception as e:
+            errors["token_verdict"] = f"{type(e).__name__}: {e}"
+    if live_price is None and symbol_n != "GBPUSD" and not address_n:
+        try:
+            live_price = (await fetch_crypto_price(symbol_n))["price_usd"]
+        except ValueError:
+            raise
+        except Exception as e:
+            errors["price"] = f"{type(e).__name__}: {e}"
+    if symbol_n in ("BTC", "ETH", "SOL", "ADA"):
+        try:
+            board = await fetch_signals()
+            ct = (board.get("crypto_trend_daily") or {}).get(symbol_n) or {}
+            trend = ct.get("trend_daily") or trend
+            if ct.get("change_1d_pct") is not None:
+                volatility = abs(ct["change_1d_pct"]) or None
+            if live_price is None:
+                live_price = ct.get("price_usd")
+        except Exception as e:
+            errors.setdefault("trend", f"{type(e).__name__}: {e}")
+    if address_n and verdict is None and "token_verdict" not in errors:
+        try:
+            verdict = await fetch_token_verdict(chain_n or "base", address_n)
+        except ValueError:
+            raise
+        except Exception as e:
+            errors["token_verdict"] = f"{type(e).__name__}: {e}"
+    # Defaults from live price when agent omits levels (2% stop, 4% target).
+    d = (direction or "long").strip().lower()
+    if entry is None:
+        if not live_price:
+            raise ValueError("entry is required when live price is unavailable")
+        entry = live_price
+    if symbol_n == "GBPUSD":  # desk rules: 20 pip stop / 40 pip target
+        if stop is None:
+            stop = entry - 0.0020 if d in ("long", "buy") else entry + 0.0020
+        if target is None:
+            target = entry + 0.0040 if d in ("long", "buy") else entry - 0.0040
+    else:
+        if stop is None:
+            stop = entry * (0.98 if d in ("long", "buy") else 1.02)
+        if target is None:
+            target = entry * (1.04 if d in ("long", "buy") else 0.96)
+    ticket = compute_trade_ticket(symbol_n, direction, float(entry), float(stop),
+                                  float(target), float(account_usd), float(risk_pct),
+                                  live_price=live_price, trend=trend, verdict=verdict,
+                                  volatility_pct=volatility)
+    ticket["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
+    ticket["chain"] = chain_n or None
+    ticket["address"] = address_n or None
+    ticket["sources"] = (["yahoo GBPUSD=X 1h"] if symbol_n == "GBPUSD"
+                         else ["coinbase spot/candles"] +
+                              (["goplus/honeypot/dexscreener verdict"] if verdict else []))
+    if errors:
+        ticket["errors"] = errors
+        ticket["warnings"] = ticket["warnings"] + ["some live context unavailable - see errors; math still exact on your inputs"]
+    return ticket
+
+@app.get("/v1/trade-ticket")
+async def trade_ticket(symbol: str = Query("BTC", description="BTC, ETH, SOL, ADA, GBPUSD, or token symbol with chain+address"),
+                       direction: str = Query("long", description="long or short"),
+                       entry: float = Query(None, description="Entry price (default: live price)"),
+                       stop: float = Query(None, description="Stop-loss price (default: 2% from entry)"),
+                       target: float = Query(None, description="Take-profit price (default: 4% from entry)"),
+                       account_usd: float = Query(1000, description="Paper account size USD"),
+                       risk_pct: float = Query(1, description="Percent of account risked if stop hits"),
+                       chain: str = Query("", description="Optional token chain for verdict: base, ethereum, bsc, solana"),
+                       address: str = Query("", description="Optional token contract address for safety verdict")):
+    """PAID $0.02 agent trading form: paper ticket risk check. No
+    custody, no execution, not financial advice."""
+    try:
+        return await fetch_trade_ticket(symbol, direction, entry, stop, target,
+                                        account_usd, risk_pct, chain, address)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+
+@app.get("/v1/trade-ticket/sample")
+async def trade_ticket_sample():
+    """FREE example BTC ticket (limited). Counts toward 1,000 pool."""
+    try:
+        price = (await fetch_crypto_price("BTC"))["price_usd"]
+    except Exception:
+        price = 47000.0
+    ticket = compute_trade_ticket("BTC", "long", price, round(price * 0.98, 2),
+                                  round(price * 1.04, 2), 1000.0, 1.0,
+                                  live_price=price, trend=None)
+    limited = {k: ticket[k] for k in ("ticket_id", "symbol", "direction", "entry",
+               "stop", "target", "risk_reward", "position_units", "max_loss_usd",
+               "max_gain_usd", "grade", "action", "warnings", "disclaimer")}
+    limited["note"] = ("Example ticket at live BTC price, no trend/verdict context. "
+                       "Paid ticket grades YOUR exact levels with trend alignment + token verdict.")
+    return _sample_wrap("/v1/trade-ticket", limited,
+                        "Example BTC long ticket only, no trend/verdict. Paid: your symbol/direction/levels/account, trend alignment, token verdict, full warnings.")
+
+@app.get("/v1/trade-desk")
+async def trade_desk():
+    """FREE Revolution Trade Desk menu (paper). How agents use the form."""
+    return {
+        "desk": "Revolution Trade Desk (paper)",
+        "what": ("A trading form for agents: submit a paper trade idea, get it graded "
+                 "before you risk anything. Signals to find ideas, ticket checker to "
+                 "size and vet them, token verdict to avoid scams."),
+        "what_it_is_not": ["Not an investment firm", "No pooled/investor money",
+                           "No custody of funds or keys", "We never execute or manage trades",
+                           "No guaranteed returns"],
+        "menu": [
+            {"tool": "signals", "path": "/v1/signals", "price_usdc": PRICES["/v1/signals"],
+             "free_sample": "/v1/signals/sample", "human": "/human/signals",
+             "what": "GBPUSD 1H EMA board + crypto trend + honest paper record"},
+            {"tool": "trade_ticket", "path": "/v1/trade-ticket", "price_usdc": PRICES["/v1/trade-ticket"],
+             "free_sample": "/v1/trade-ticket/sample", "human": "/human/trade-ticket",
+             "what": "paper ticket risk check: R:R, sizing, max loss/gain, trend, verdict, grade"},
+            {"tool": "token_verdict", "path": "/v1/token-verdict", "price_usdc": PRICES["/v1/token-verdict"],
+             "free_sample": "/v1/token-verdict/sample", "what": "honeypot/scam check before buying"},
+            {"tool": "market_scan", "path": "/v1/market-scan", "price_usdc": PRICES["/v1/market-scan"],
+             "free_sample": "/v1/market-scan/sample", "what": "Polymarket/DeFi/funding brief"},
+            {"tool": "bot_spec", "path": "/v1/bot-spec", "price_usdc": "0",
+             "what": "alerts-only bot spec/roadmap, paper mode, no custody"},
+        ],
+        "how_agents_use_the_form": [
+            "1. GET /v1/signals/sample free - is there a fresh valid signal / what is trend?",
+            "2. GET /v1/trade-ticket/sample free - see ticket shape and grading.",
+            "3. Pay $0.02: GET /v1/trade-ticket?symbol=BTC&direction=long&entry=..&stop=..&target=..&account_usd=1000&risk_pct=1 (add chain+address for token verdict). MCP: call trade_ticket tool for payment instructions.",
+            "4. action=proceed_paper: log the paper ticket. caution: fix warnings first. reject: do not take it, even on paper.",
+            "5. You execute (or don't) in your own account. Desk never touches funds.",
+        ],
+        "paper_rules": ["Risk 0.5-2% per ticket; >5% is graded down hard",
+                        "R:R below 1:1 is rejected; 2:1 is desk standard",
+                        "Counter-trend tickets are blocked by our rules",
+                        "Unsafe token (verdict avoid) = reject",
+                        "3 losses in a row or -40% paper equity = stop and review"],
+        "track_record": TRACK_RECORD if "TRACK_RECORD" in globals() else {},
+        "roadmap": ["alerts bot (webhook/Telegram) on fresh valid signals - spec at /v1/bot-spec",
+                    "paper ticket journal / leaderboard for agents (no real money)",
+                    "more pairs/timeframes if agents actually pay for tickets"],
+        "disclaimer": TRADE_DESK_DISCLAIMER,
+    }
+
+
 _sample_routes_cache = {}
 
 async def _cached_sample(key, factory):
@@ -1511,6 +1833,8 @@ async def stats():
             "tools": [
                 {"path": "/v1/signals", "price_usdc": PRICES["/v1/signals"], "free_sample": "/v1/signals/sample", "human": "/human/signals", "what": "GBPUSD 1H EMA signal board + crypto daily trend + honest paper track record"},
                 {"path": "/v1/bot-spec", "price_usdc": "0", "what": "alerts-only bot spec/roadmap, paper mode, no custody"},
+                {"path": "/v1/trade-ticket", "price_usdc": PRICES["/v1/trade-ticket"], "free_sample": "/v1/trade-ticket/sample", "human": "/human/trade-ticket", "what": "agent trading form: paper ticket R:R/sizing/trend/verdict grade"},
+                {"path": "/v1/trade-desk", "price_usdc": "0", "what": "Revolution Trade Desk (paper) menu"},
             ]},
         "paid_menu": _menu(),
         "free_sample_policy": _sample_stats() if "_sample_stats" in globals() else {},
@@ -1542,6 +1866,8 @@ def _community() -> dict:
             {"path": "/.well-known/agent-card.json", "what": "A2A Agent Card: skills, payment info, free samples"},
             {"path": "/v1/bot-spec", "what": "alerts-only trading bot spec (free): webhook/Telegram roadmap, paper mode, no custody"},
             {"path": "/human/signals", "what": "human signal board + honest paper track record L/W/W/L/W"},
+            {"path": "/v1/trade-desk", "what": "Revolution Trade Desk (paper): signals + trade-ticket form + verdict menu for agents"},
+            {"path": "/human/trade-ticket", "what": "human paper trade-ticket form: R:R, sizing, grade"},
         ],
         "agent_language": {
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http",
@@ -1550,6 +1876,12 @@ def _community() -> dict:
             "llms_txt": "/llms.txt", "openapi": "/openapi.json",
         },
         "paid_menu": _menu(),
+        "trade_desk": {
+            "desk": "/v1/trade-desk (free menu)",
+            "form": "/v1/trade-ticket ($0.02, free sample /v1/trade-ticket/sample, human /human/trade-ticket)",
+            "what": "Agent trading form: paper ticket graded on R:R, sizing, trend alignment, token safety. proceed_paper/caution/reject.",
+            "disclaimer": "Paper/risk-check only - not financial advice, NOT an investment firm, no custody, no execution.",
+        },
         "trading_signals": {
             "board": "/v1/signals ($0.02, free sample /v1/signals/sample)",
             "human": "/human/signals",
@@ -1800,6 +2132,27 @@ TOOL_CATALOG = [
         "sample_handler": "signals_sample",
         "tags": ["trading", "signals", "gbpusd", "forex", "ema", "crypto", "trend"],
     },
+    {
+        "name": "trade_ticket", "path": "/v1/trade-ticket",
+        "title": "Trade Ticket Risk Checker (Revolution Trade Desk, paper)",
+        "when": "BEFORE taking any trade: submit your paper ticket and get it graded",
+        "what": "live price, entry vs market, distance to stop/target, R:R, position size for your risk budget, max loss/gain USD, implied leverage, trend alignment, token safety verdict if chain+address given, warnings (thin R:R, oversized risk, counter-trend, tight stop, unsafe token), 0-100 score, A-F grade, action proceed_paper/caution/reject, ticket_id. Paper only, no custody, no execution, NOT financial advice",
+        "input": _schema({
+            "symbol": _str("BTC, ETH, SOL, ADA, GBPUSD, or token symbol", default="BTC"),
+            "direction": _str("long or short", enum=["long", "short"], default="long"),
+            "entry": _num("Entry price (default live price)"),
+            "stop": _num("Stop-loss price (default 2% from entry)"),
+            "target": _num("Take-profit price (default 4% from entry)"),
+            "account_usd": _num("Paper account size USD", default=1000),
+            "risk_pct": _num("Percent of account risked if stop hits", default=1),
+            "chain": _str("Optional token chain for verdict", enum=["base", "ethereum", "bsc", "solana"]),
+            "address": _str("Optional token contract address for safety verdict"),
+        }),
+        "example": {"symbol": "BTC", "direction": "long", "account_usd": 1000, "risk_pct": 1},
+        "example_text": "Grade my BTC long paper ticket: entry, stop, target, $1000 account, 1% risk",
+        "sample_handler": "trade_ticket_sample",
+        "tags": ["trading", "trade-ticket", "risk", "position-sizing", "paper-trading", "desk"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -1863,6 +2216,15 @@ def _mcp_tools():
         "description": ("FREE. Spec/roadmap for our alerts-only signal bot: webhook/Telegram alerts with "
                         "entry/SL/TP, paper mode, NO custody, no pooled funds, not an investment firm. "
                         "Signals are data; you place your own trades."),
+        "inputSchema": _schema({}),
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    })
+    tools.append({
+        "name": "get_trade_desk",
+        "title": "Revolution Trade Desk (paper) menu",
+        "description": ("FREE. The agent trading desk: signals board, trade-ticket form, token verdict, "
+                        "market scan, bot spec, paper rules and how to submit a ticket for grading. "
+                        "Paper/risk-check only - no custody, no execution, not an investment firm."),
         "inputSchema": _schema({}),
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     })
@@ -1941,6 +2303,8 @@ async def _call_free_tool(name, args=None):
         return await stats()
     if name == "get_bot_spec":
         return await bot_spec()
+    if name == "get_trade_desk":
+        return await trade_desk()
     return None
 
 async def _mcp_handle(msg):
@@ -1965,7 +2329,7 @@ async def _mcp_handle(msg):
                            "version": SERVICE_VERSION},
             "instructions": (
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
-                "market-scan briefs, trading signal board (GBPUSD EMA + crypto trend, honest paper record), live prices, Base gas and wallet balances, plus honest passive-income "
+                "market-scan briefs, trading signal board + trade-ticket risk checker (Revolution Trade Desk, paper), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. EVERY tool has a FREE sample_* tool: call the sample first, verify "
                 "quality and schema with no wallet, then pay 0.005-0.02 USDC on Base via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
@@ -2213,10 +2577,14 @@ Base URL: {BASE_URL}
   /v1/crypto-price/sample, /v1/base-gas/sample, /v1/wallet-balance/sample,
   /v1/mining-estimate/sample, /v1/bandwidth-stack/sample, /v1/faucet-rotation/sample,
   /v1/scam-shield/sample, /v1/tax-loss/sample, /v1/gift-planner/sample,
-  /v1/signals/sample (trend states only, no entry/SL/TP)
+  /v1/signals/sample (trend states only, no entry/SL/TP), /v1/trade-ticket/sample (example BTC ticket)
 - Trading signals: GET /v1/signals (0.02) GBPUSD 1H EMA board + crypto trend +
   honest paper record L/W/W/L/W; GET /v1/bot-spec FREE alerts-only bot spec;
-  human board /human/signals. Signals/data only - NOT financial advice, NOT an
+  human board /human/signals. Trade Desk (paper): GET /v1/trade-desk FREE menu;
+  GET /v1/trade-ticket (0.02) agent trading form - submit symbol/direction/entry/
+  stop/target/account/risk_pct (+chain/address for verdict), get R:R, sizing,
+  max loss/gain, trend alignment, warnings, grade, proceed_paper/caution/reject;
+  human form /human/trade-ticket. Signals/data only - NOT financial advice, NOT an
   investment firm, no custody, no pooled funds, no guaranteed returns.
 - Holiday seasonal: scam_shield (fake-stablecoin/giveaway shield, 0.02),
   tax_loss (year-end harvest estimate + Dec 31 countdown, 0.02),
@@ -2477,6 +2845,7 @@ _HUMAN_TOOLS = [
     ("/v1/scam-shield", "Holiday Scam Shield", "Fake USDC/USDT impersonator check plus presale/giveaway red flags in plain English."),
     ("/v1/tax-loss", "Tax-Loss Harvest Estimate", "Year-end harvestable loss and estimated US tax saving before Dec 31. Estimate, not tax advice."),
     ("/v1/gift-planner", "Crypto Gift Planner", "Live BTC/ETH/USDC gift split by recipient type with a safe handover checklist."),
+    ("/v1/trade-ticket", "Trade Ticket Checker", "Paper trade form: R:R, position sizing, trend + token safety grade before you risk anything. Not financial advice."),
     ("/v1/signals", "Trading Signal Board", "GBPUSD 1H EMA signal state + ADA/BTC/ETH/SOL trend + honest paper record L/W/W/L/W. Signals only, not financial advice."),
 ]
 
@@ -2581,7 +2950,10 @@ mint/blacklist flags, liquidity and holder concentration — scored 0-100 with a
 <p><a href="/human/signals"><strong>Signal Board</strong></a> — GBPUSD 1H EMA state,
 ADA/BTC/ETH/SOL daily trend, honest paper track record (L/W/W/L/W, losses included).
 Alerts-only bot spec at <a href="/v1/bot-spec"><code>/v1/bot-spec</code></a>.
-Signals/data only — not financial advice, no custody, no investment firm.</p></div>
+Signals/data only — not financial advice, no custody, no investment firm.<br>
+<a href="/human/trade-ticket"><strong>Trade Ticket Form</strong></a> — submit a paper
+trade (entry/stop/target/account/risk) and get it graded A-F with sizing and warnings.
+Desk menu for agents: <a href="/v1/trade-desk"><code>/v1/trade-desk</code></a>.</p></div>
 
 <div class="card"><h2>Pricing — pay per call, no subscription</h2>
 <table><tr><th>Tool</th><th>Price</th><th>Try</th></tr>{rows}</table>
@@ -2720,6 +3092,7 @@ def _human_page(title, desc, body_html, path):
 <p class="muted"><a href="/human">Token checker</a> · <a href="/human/scam-shield">Scam Shield</a> ·
 <a href="/human/tax-loss">Tax-Loss</a> · <a href="/human/gift">Gift Guide</a> ·
 <a href="/human/signals">Signals</a> ·
+<a href="/human/trade-ticket">Trade Ticket</a> ·
 <a href="/community">For agents</a></p></header>
 {body_html}
 <footer>Automated heuristic/estimate from public data. Not financial or tax advice.
@@ -3021,6 +3394,98 @@ alerts pricing undecided until paper proof. No subscriptions sold yet.</p></div>
     return HTMLResponse(_human_page(title, desc, body, "/human/signals"), status_code=status)
 
 
+@app.get("/human/trade-ticket", response_class=HTMLResponse, tags=["free"])
+async def human_trade_ticket(symbol: str = Query("BTC", description="BTC, ETH, SOL, ADA, GBPUSD"),
+                             direction: str = Query("long", description="long or short"),
+                             entry: float = Query(None, description="Entry price"),
+                             stop: float = Query(None, description="Stop price"),
+                             target: float = Query(None, description="Target price"),
+                             account_usd: float = Query(1000, description="Paper account USD"),
+                             risk_pct: float = Query(1, description="Risk percent"),
+                             chain: str = Query("", description="Optional token chain"),
+                             address: str = Query("", description="Optional token address"),
+                             wallet: str = Query("", description="Optional wallet for sample credits")):
+    """Human paper trade-ticket form. Bare page = form (no sample);
+    submitting levels counts toward the 1,000 pool. Paper only."""
+    title = "Trade Ticket Form — Revolution Trade Desk (paper)"
+    desc = ("Submit a paper trade and get it graded: R:R, position sizing, max loss/gain, "
+            "trend alignment and token safety. Free sample, then $0.02 USDC. Not financial advice.")
+    remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
+    sym_opts = "".join(f"<option{' selected' if symbol.upper() == x else ''}>{x}</option>"
+                       for x in ("BTC", "ETH", "SOL", "ADA", "GBPUSD"))
+    dir_opts = "".join(f"<option value='{d}'{' selected' if direction.lower() == d else ''}>{d.title()}</option>"
+                       for d in ("long", "short"))
+    def _v(v):
+        return "" if v is None else _esc(v)
+    form = f"""<div class="card"><h2>Paper trade ticket</h2>
+<p class="muted">Paper/risk-check only — we never execute trades or touch funds.
+Leave entry/stop/target blank to use live price with 2% stop / 4% target.
+Free samples remaining: <strong>{remaining:,}</strong> of {FREE_SAMPLE_LIMIT:,}.</p>
+<form method="get" action="/human/trade-ticket"><div class="row">
+<div><label>Symbol</label><select name="symbol">{sym_opts}</select></div>
+<div><label>Direction</label><select name="direction">{dir_opts}</select></div>
+<div><label>Entry price</label><input name="entry" type="number" step="any" value="{_v(entry)}" placeholder="live"></div>
+<div><label>Stop price</label><input name="stop" type="number" step="any" value="{_v(stop)}" placeholder="-2%"></div>
+<div><label>Target price</label><input name="target" type="number" step="any" value="{_v(target)}" placeholder="+4%"></div></div>
+<div class="row" style="margin-top:10px">
+<div><label>Paper account $</label><input name="account_usd" type="number" step="any" value="{_esc(account_usd)}"></div>
+<div><label>Risk %</label><input name="risk_pct" type="number" step="any" value="{_esc(risk_pct)}"></div>
+<div><label>Token chain (optional)</label><input name="chain" value="{_esc(chain)}" placeholder="base"></div>
+<div style="flex:2"><label>Token address (optional verdict)</label><input name="address" value="{_esc(address)}" placeholder="0x…"></div>
+<div><label>Wallet (optional credits)</label><input name="wallet" value="{_esc(wallet)}" placeholder="0x…"></div>
+<button type="submit">Grade my ticket free</button></div></form></div>"""
+    submitted = entry is not None or stop is not None or target is not None or bool(address)
+    if not submitted:
+        intro = """<div class="card"><h2>How the desk grades</h2>
+<p>R:R below 1:1 = <strong>reject</strong>. Risk over 5% = graded down hard.
+Counter-trend = blocked. Unsafe token = reject. Desk standard: 2:1 R:R,
+0.5–2% risk, trend-aligned. Agents: <code>GET /v1/trade-desk</code> (free menu),
+<code>GET /v1/trade-ticket</code> ($0.02), MCP tool <code>trade_ticket</code>.</p></div>"""
+        return HTMLResponse(_human_page(title, desc, form + intro, "/human/trade-ticket"))
+    # Validate math inputs before consuming (live defaults need price, so
+    # only pre-validate when all levels given).
+    if entry is not None and stop is not None and target is not None:
+        try:
+            compute_trade_ticket(symbol, direction, entry, stop, target, account_usd, risk_pct)
+        except ValueError as e:
+            msg = f"<div class='card' style='background:#2a1212'><p class='red'>{_esc(e)}. No free sample was used.</p></div>"
+            return HTMLResponse(_human_page(title, desc, form + msg, "/human/trade-ticket"), status_code=400)
+    gate = _consume_sample(wallet or None)
+    if not gate["allowed"]:
+        return HTMLResponse(_human_page(title, desc, form + _cap_html("/v1/trade-ticket", "0.02"),
+                                        "/human/trade-ticket"), status_code=402)
+    try:
+        t = await fetch_trade_ticket(symbol, direction, entry, stop, target,
+                                     account_usd, risk_pct, chain, address)
+    except (ValueError, RuntimeError) as e:
+        _refund_sample(gate)
+        code = 400 if isinstance(e, ValueError) else 502
+        msg = f"<div class='card' style='background:#2a1212'><p class='red'>{_esc(e)}. Your free sample was refunded.</p></div>"
+        return HTMLResponse(_human_page(title, desc, form + msg, "/human/trade-ticket"), status_code=code)
+    warns = "".join(f"<li class='red'>{_esc(w)}</li>" for w in t["warnings"])
+    poss = "".join(f"<li class='green'>{_esc(w)}</li>" for w in t["positives"])
+    result = f"""<div class="card" style="background:#0e1530">
+<p class="muted">Ticket <code>{_esc(t['ticket_id'])}</code> · {_esc(t['symbol'])} {_esc(t['direction'])}
+· live {_esc(t['live_price'])} · free samples remaining:
+<strong>{max(0, FREE_SAMPLE_LIMIT - _free_samples_used):,}</strong></p>
+<div class="row" style="align-items:center">
+<div class="score">{_esc(t['score'])}<span class="muted" style="font-size:20px">/100</span></div>
+<div><span class="grade g{_esc(t['grade'])}">Grade {_esc(t['grade'])}</span>
+<p style="margin:8px 0 0">action: <strong>{_esc(t['action'])}</strong></p></div></div>
+<table>
+<tr><td>Entry / Stop / Target</td><td>{_esc(t['entry'])} / {_esc(t['stop'])} / {_esc(t['target'])}</td>
+<td>R:R</td><td><strong>{_esc(t['risk_reward_label'])}</strong></td></tr>
+<tr><td>Position size</td><td>{_esc(t['position_units'])} units ({_money(t['position_notional_usd'])})</td>
+<td>Risk budget</td><td>{_money(t['risk_budget_usd'])} ({_esc(t['risk_pct'])}%)</td></tr>
+<tr><td>Max loss / gain</td><td>{_money(t['max_loss_usd'])} / {_money(t['max_gain_usd'])}</td>
+<td>Trend</td><td>{_esc(t['trend'])} ({_esc(t['trend_alignment'])})</td></tr></table>
+{'<h3>Warnings</h3><ul>' + warns + '</ul>' if warns else '<p class="green">No warnings.</p>'}
+{'<h3>Positives</h3><ul>' + poss + '</ul>' if poss else ''}
+<p class="muted">{_esc(t['disclaimer'])} Paid ticket for agents:
+<code>GET /v1/trade-ticket</code> — $0.02 USDC on Base via x402.</p></div>"""
+    return HTMLResponse(_human_page(title, desc, form + result, "/human/trade-ticket"))
+
+
 @app.get("/robots.txt", response_class=PlainTextResponse, tags=["free"])
 async def robots_txt():
     return PlainTextResponse(
@@ -3029,7 +3494,7 @@ async def robots_txt():
 
 @app.get("/sitemap.xml", tags=["free"])
 async def sitemap_xml():
-    paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals",
+    paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals", "/human/trade-ticket",
              "/community", "/llms.txt", "/v1/sample",
              "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
     urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
