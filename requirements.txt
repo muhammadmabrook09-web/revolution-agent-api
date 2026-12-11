@@ -1,0 +1,3 @@
+fastapi
+uvicorn
+x402[evm,fastapi]
