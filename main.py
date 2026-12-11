@@ -58,6 +58,7 @@ routes = {
     "GET /v1/bundle": route("$0.01", "Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
     "GET /v1/scam-shield": route("$0.02", "Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. Free sample at /v1/scam-shield/sample."),
     "GET /v1/tax-loss": route("$0.02", "Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. Free sample at /v1/tax-loss/sample."),
+    "GET /v1/signals": route("$0.02", "Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. Free sample at /v1/signals/sample."),
     "GET /v1/gift-planner": route("$0.01", "Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. Free sample at /v1/gift-planner/sample."),
 }
 
@@ -74,6 +75,7 @@ PRICES = {
     "/v1/scam-shield": "0.02",
     "/v1/tax-loss": "0.02",
     "/v1/gift-planner": "0.01",
+    "/v1/signals": "0.02",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -107,7 +109,7 @@ def _record(request, response):
         counts = _path_counts(path)
         counts["requests"] += 1
         if path == "/v1/sample" or path.endswith("/sample") or (
-                path in ("/human/check", "/human/scam-shield", "/human/tax-loss", "/human/gift")
+                path in ("/human/check", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals")
                 and response.status_code == 200
                 and (path == "/human/gift" or request.url.query)):
             _stats["free_sample_hits"] += 1
@@ -177,7 +179,7 @@ async def x402_mw(request: Request, call_next):
 
 SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
 FREE_ENDPOINTS = [{"path": p, "price_usdc": "0", "free": True} for p in
-                  SAMPLE_PATHS + ["/community", "/v1/stats"]]
+                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec"]]
 
 @app.get("/")
 async def root(request: Request):
@@ -205,7 +207,7 @@ def _discovery():
             "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
-            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats", "/.well-known/agent-card.json", "/llms.txt"]] +
+            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/human/signals", "/.well-known/agent-card.json", "/llms.txt"]] +
                          [{"path": "/mcp", "method": "POST", "price_usdc": "0", "free": True,
                            "note": "MCP server: free sample tools callable free; paid tools return x402 payment instructions"}] +
                          [{"path": p.split(" ", 1)[1], "method": "GET",
@@ -386,6 +388,7 @@ def _pitch() -> dict:
             {"path": "/v1/scam-shield?chain=base&address=0x...", "price_usdc": "0.02", "returns": "HOLIDAY: scam shield - verdict + fake USDC/USDT contract check + presale/giveaway red flags"},
             {"path": "/v1/tax-loss?symbol=BTC&buy_price=100000&amount=0.01", "price_usdc": "0.02", "returns": "HOLIDAY/YEAR-END: tax-loss harvest estimate, Dec 31 countdown, US saving estimate, Canada superficial-loss warning"},
             {"path": "/v1/gift-planner?budget=50&recipient=beginner", "price_usdc": "0.01", "returns": "HOLIDAY: crypto gift split with live BTC/ETH/USDC amounts + safe handover checklist"},
+            {"path": "/v1/signals", "price_usdc": "0.02", "returns": "TRADING SIGNALS: GBPUSD 1H EMA cross/trend-filter state, fresh-signal entry/SL/TP, ADA/BTC/ETH/SOL daily trend, honest paper track record L/W/W/L/W. Signals only, not financial advice, no custody. Bot spec free at /v1/bot-spec"},
         ],
         "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/community", "/v1/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
         "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:],
@@ -1107,6 +1110,250 @@ async def gift_planner(budget: float = Query(50, description="Gift budget in USD
 # real but limited/cached/example data, clearly labeled, cached 60s to
 # protect upstreams. Paid calls return full, fresh, custom data.
 
+
+# --- Trading signals service ($0.02): data/signals only, NO custody ---
+# Owner idea (2026-12-11): sell trading signals + alerts bot. Explicitly
+# NOT an investment firm: no pooled money, no custody, no managing other
+# people's trades, no profit promises. Signals are mechanical EMA state
+# from public data with an honest paper track record. Not financial advice.
+# Upstreams (free, no key, verified live 2026-12-11):
+#   Yahoo Finance chart API GBPUSD=X 1h (indicative FX, ~1 pip vs broker)
+#   Coinbase Exchange public daily candles for ADA/BTC/ETH/SOL trend
+SIGNALS_DISCLAIMER = ("Signals/data only - NOT financial advice, NOT an investment firm, "
+                      "no custody, no pooled funds, no guaranteed returns. Paper-tested "
+                      "mechanical rules; past/backtest/paper results do not predict future "
+                      "results. You place your own trades and bear your own risk.")
+TRACK_RECORD = {
+    "gbpusd_1h_ema_paper": {
+        "rules": "EMA 8/21 cross + EMA 100/200 trend filter (long only if EMA100>EMA200, short only if EMA100<EMA200), entry next bar open, SL 20 pips, TP 40 pips",
+        "paper_trades_sequence": ["L", "W", "W", "L", "W"],
+        "paper_trades_note": ("5 paper trades Nov 25-Dec 10 2026 (L/W/W/L/W), still UNLOGGED "
+                              "pending owner sizing decision; conditional paper equity from $5: "
+                              "A continue 0.01 lot $10.40, B reset $12.50, E nano+skip-after-loss $7.65"),
+        "backtest_jul_nov_2026": "$5 -> $203.64 compounding variant (37 trades, 59.5% win, 40% max DD); blew up May-Jun 2026 - regime-dependent, fragile",
+        "risk_note": "At 0.01 lot on $5, one stop = -$2.10 = 42% of equity; 3 straight losses can end the test",
+    },
+    "ada_1d_halftrend_backtest": {
+        "rules": "ADA-USD 1D HalfTrend Amplitude 3, Base Risk 2, exit TP1",
+        "backtest": "$5 -> $5.60 (+12.1%, 5 trades, 80% win, 8.1% max DD) over ~350 days, Coinbase Advanced 0.9% taker fee assumed",
+        "note": "Backtest only, exact TradingView script unconfirmed; slow (daily timeframe)",
+    },
+}
+
+def _ema_series(values, period):
+    """EMA seeded with SMA of first `period` values; None until seeded."""
+    out = [None] * len(values)
+    if len(values) < period:
+        return out
+    k = 2 / (period + 1)
+    ema = sum(values[:period]) / period
+    out[period - 1] = ema
+    for i in range(period, len(values)):
+        ema = values[i] * k + ema * (1 - k)
+        out[i] = ema
+    return out
+
+async def _fetch_gbpusd_1h():
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/GBPUSD=X"
+    async with httpx.AsyncClient(timeout=12.0, headers={"User-Agent": "Mozilla/5.0"}) as client:
+        r = await client.get(url, params={"interval": "1h", "range": "60d"})
+    r.raise_for_status()
+    result = r.json()["chart"]["result"][0]
+    ts = result["timestamp"]
+    q = result["indicators"]["quote"][0]
+    bars = []
+    for i, t in enumerate(ts):
+        o, c = q["open"][i], q["close"][i]
+        if o is None or c is None:
+            continue
+        bars.append({"t": int(t), "open": float(o), "close": float(c),
+                     "high": float(q["high"][i]) if q["high"][i] is not None else float(c),
+                     "low": float(q["low"][i]) if q["low"][i] is not None else float(c)})
+    if len(bars) < 220:
+        raise RuntimeError(f"only {len(bars)} GBPUSD 1h bars returned")
+    return bars
+
+def _gbpusd_signal(bars, now_ts=None):
+    from datetime import datetime, timezone
+    now_ts = now_ts or time.time()
+    closes = [b["close"] for b in bars]
+    e8, e21 = _ema_series(closes, 8), _ema_series(closes, 21)
+    e100, e200 = _ema_series(closes, 100), _ema_series(closes, 200)
+    # Last CLOSED bar: bar start + 3600 <= now. A forming bar may follow.
+    closed_idx = max(i for i, b in enumerate(bars) if b["t"] + 3600 <= now_ts)
+    i = closed_idx
+    trend = ("long_only" if e100[i] > e200[i] else
+             "short_only" if e100[i] < e200[i] else "flat")
+    # Most recent EMA8/21 cross on closed bars.
+    cross = None
+    for j in range(i, 200, -1):
+        d_now, d_prev = e8[j] - e21[j], e8[j - 1] - e21[j - 1]
+        if d_prev <= 0 < d_now or d_prev >= 0 > d_now:
+            direction = "long" if d_now > 0 else "short"
+            trend_j = ("long_only" if e100[j] > e200[j] else
+                       "short_only" if e100[j] < e200[j] else "flat")
+            cross = {"direction": direction, "bars_ago": i - j,
+                     "bar_time_utc": datetime.fromtimestamp(bars[j]["t"], timezone.utc).isoformat(),
+                     "trend_filter_at_cross": trend_j,
+                     "valid": (direction == "long" and trend_j == "long_only") or
+                              (direction == "short" and trend_j == "short_only")}
+            break
+    state, signal = "no_fresh_signal", None
+    if cross and cross["bars_ago"] == 0 and cross["valid"]:
+        entry_bar = bars[i + 1] if i + 1 < len(bars) else None
+        entry = entry_bar["open"] if entry_bar else closes[i]
+        pip = 0.0001
+        if cross["direction"] == "short":
+            sl, tp = entry + 20 * pip, entry - 40 * pip
+        else:
+            sl, tp = entry - 20 * pip, entry + 40 * pip
+        state = "fresh_valid_signal"
+        signal = {"direction": cross["direction"], "entry": round(entry, 5),
+                  "stop_loss": round(sl, 5), "take_profit": round(tp, 5),
+                  "sl_pips": 20, "tp_pips": 40, "risk_reward": "1:2",
+                  "entry_basis": "next bar open" if entry_bar else "last closed bar close (next bar not yet available)",
+                  "note": "Paper rules only. Indicative Yahoo feed may differ ~1 pip from your broker - verify entry/SL/TP on your own chart."}
+    elif cross and cross["bars_ago"] == 0 and not cross["valid"]:
+        state = "cross_blocked_by_trend_filter"
+    elif cross and cross["valid"]:
+        state = "no_fresh_signal_last_valid_cross_old_do_not_chase"
+    return {
+        "pair": "GBPUSD", "timeframe": "1h",
+        "rules": TRACK_RECORD["gbpusd_1h_ema_paper"]["rules"],
+        "last_closed_bar_utc": datetime.fromtimestamp(bars[i]["t"], timezone.utc).isoformat(),
+        "price_last_close": round(closes[i], 5),
+        "ema8": round(e8[i], 5), "ema21": round(e21[i], 5),
+        "ema100": round(e100[i], 5), "ema200": round(e200[i], 5),
+        "ema8_minus_ema21_pips": round((e8[i] - e21[i]) / 0.0001, 1),
+        "ema100_minus_ema200_pips": round((e100[i] - e200[i]) / 0.0001, 1),
+        "trend_filter": trend,
+        "last_cross": cross,
+        "state": state,
+        "signal": signal,
+        "bars_used": len(bars),
+        "source": "yahoo-finance GBPUSD=X 1h (indicative)",
+    }
+
+async def _fetch_crypto_trend(symbol):
+    url = f"https://api.exchange.coinbase.com/products/{symbol}-USD/candles"
+    async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT) as client:
+        r = await client.get(url, params={"granularity": 86400})
+    r.raise_for_status()
+    rows = sorted(r.json(), key=lambda x: x[0])  # [t, low, high, open, close, vol]
+    closes = [float(x[4]) for x in rows]
+    if len(closes) < 55:
+        raise RuntimeError(f"only {len(closes)} daily candles for {symbol}")
+    e20, e50 = _ema_series(closes, 20), _ema_series(closes, 50)
+    last = closes[-1]
+    def pct(n):
+        return round((last / closes[-1 - n] - 1) * 100, 2) if len(closes) > n else None
+    trend = "up" if last > e20[-1] > e50[-1] else "down" if last < e20[-1] < e50[-1] else "mixed"
+    return {"symbol": symbol, "price_usd": last, "trend_daily": trend,
+            "ema20_daily": round(e20[-1], 6), "ema50_daily": round(e50[-1], 6),
+            "change_1d_pct": pct(1), "change_7d_pct": pct(7), "change_30d_pct": pct(30),
+            "source": "coinbase-exchange daily candles"}
+
+_signals_cache = {"at": 0.0, "data": None}
+
+async def fetch_signals() -> dict:
+    """Live signal board. 60s cache. Per-section errors, 502 only if all fail."""
+    now = time.monotonic()
+    if _signals_cache["data"] is not None and now - _signals_cache["at"] < SAMPLE_CACHE_TTL:
+        return {**_signals_cache["data"], "cached": True}
+    from datetime import datetime, timezone
+    tasks = {"gbpusd": _fetch_gbpusd_1h()}
+    for sym in ("ADA", "BTC", "ETH", "SOL"):
+        tasks[sym] = _fetch_crypto_trend(sym)
+    results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+    out, errors = {}, {}
+    for key, res in zip(tasks.keys(), results):
+        if isinstance(res, Exception):
+            errors[key] = f"{type(res).__name__}: {res}"
+        elif key == "gbpusd":
+            out["gbpusd_1h_ema"] = _gbpusd_signal(res)
+        else:
+            out.setdefault("crypto_trend_daily", {})[key] = res
+    if not out:
+        raise RuntimeError(f"all signal upstreams failed: {errors}")
+    board = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        **out,
+        "ada_note": ("ADA is our slow daily HalfTrend watch (backtest $5->$5.60); "
+                     "trend snapshot above is EMA20/50 context, not a HalfTrend entry signal."),
+        "market_context": {"market_scan": "/v1/market-scan ($0.02)",
+                           "token_verdict": "/v1/token-verdict ($0.02) before buying any token"},
+        "track_record": TRACK_RECORD,
+        "bot_spec": "/v1/bot-spec (free): alerts-only bot, paper mode, no custody",
+        "disclaimer": SIGNALS_DISCLAIMER,
+        "cached": False,
+    }
+    if errors:
+        board["errors"] = errors
+    _signals_cache.update(at=now, data=board)
+    return board
+
+@app.get("/v1/signals")
+async def signals():
+    """PAID $0.02 live signal board. Signals/data only, not financial advice."""
+    try:
+        return await fetch_signals()
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+
+@app.get("/v1/signals/sample")
+async def signals_sample():
+    """FREE limited board: trend states only, no entry/SL/TP. Counts
+    toward the first-1,000 free-sample pool (middleware gate)."""
+    try:
+        board = await fetch_signals()
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+    g = board.get("gbpusd_1h_ema") or {}
+    limited = {
+        "timestamp_utc": board.get("timestamp_utc"),
+        "gbpusd_1h": {"trend_filter": g.get("trend_filter"),
+                      "ema8_above_ema21": (g.get("ema8_minus_ema21_pips") or 0) > 0,
+                      "state": g.get("state"),
+                      "note": "Trend state only. Paid board adds live EMAs, last cross, and entry/SL/TP on a fresh valid signal."},
+        "crypto_trend_daily": {s: {"trend_daily": v.get("trend_daily")}
+                               for s, v in (board.get("crypto_trend_daily") or {}).items()},
+        "track_record_summary": "GBPUSD paper L/W/W/L/W (unlogged); ADA HalfTrend backtest $5->$5.60. Full honest record on paid board + /human/signals.",
+        "disclaimer": SIGNALS_DISCLAIMER,
+    }
+    return _sample_wrap("/v1/signals", limited,
+                        "Trend states only, no prices/EMAs/entry/SL/TP, cached 60s. Paid: full live board with EMAs, last cross, fresh-signal entry/SL/TP, crypto momentum, track record.")
+
+@app.get("/v1/bot-spec")
+async def bot_spec():
+    """FREE alerts-only trading bot specification. No custody, ever."""
+    return {
+        "service": "Revolution Signals Bot (spec / roadmap - alerts only)",
+        "status": "spec_only_not_live",
+        "what_it_is": ("A signal-alerts bot: watches the GBPUSD 1H EMA rules + crypto trend board "
+                       "and sends you an alert when a fresh valid signal fires, with entry/SL/TP. "
+                       "YOU decide and YOU place the trade in your own account."),
+        "what_it_is_not": ["Not an investment firm", "No pooled/investor money",
+                           "No custody of funds or keys", "We never manage or place trades in your account",
+                           "No guaranteed returns, no profit promises"],
+        "modes": [
+            {"mode": "alerts_only", "status": "roadmap_first",
+             "channels_planned": ["webhook POST to your URL", "Telegram message"],
+             "payload": "pair, direction, entry, SL, TP, trend filter, timestamp, disclaimer"},
+            {"mode": "paper", "status": "roadmap",
+             "note": "Simulated fills on the same rules; track record published with losses included"},
+            {"mode": "live_auto_trade", "status": "not_offered",
+             "note": ("If ever offered: your own broker/exchange API keys, trade-only with transfers OFF, "
+                      "keys in secure storage, hard stop rules. Not live, no date promised.")},
+        ],
+        "pricing_roadmap": {"signal_board_now": "$0.02/call via x402 (/v1/signals), free sample first",
+                            "alerts_bot": "to be priced after paper proof; per-alert x402 or flat monthly - undecided",
+                            "human_page": "/human/signals"},
+        "rules": TRACK_RECORD["gbpusd_1h_ema_paper"]["rules"],
+        "track_record": TRACK_RECORD,
+        "disclaimer": SIGNALS_DISCLAIMER,
+    }
+
+
 _sample_routes_cache = {}
 
 async def _cached_sample(key, factory):
@@ -1259,6 +1506,12 @@ async def stats():
                 {"path": "/v1/tax-loss", "price_usdc": PRICES["/v1/tax-loss"], "free_sample": "/v1/tax-loss/sample", "human": "/human/tax-loss", "what": "year-end tax-loss harvest estimate + Dec 31 countdown"},
                 {"path": "/v1/gift-planner", "price_usdc": PRICES["/v1/gift-planner"], "free_sample": "/v1/gift-planner/sample", "human": "/human/gift", "what": "crypto gift split with live amounts + handover checklist"},
             ]},
+        "trading_signals": {
+            "note": "Signals/data only - not financial advice, no custody, no investment firm.",
+            "tools": [
+                {"path": "/v1/signals", "price_usdc": PRICES["/v1/signals"], "free_sample": "/v1/signals/sample", "human": "/human/signals", "what": "GBPUSD 1H EMA signal board + crypto daily trend + honest paper track record"},
+                {"path": "/v1/bot-spec", "price_usdc": "0", "what": "alerts-only bot spec/roadmap, paper mode, no custody"},
+            ]},
         "paid_menu": _menu(),
         "free_sample_policy": _sample_stats() if "_sample_stats" in globals() else {},
         "free_samples": SAMPLE_PATHS,
@@ -1287,6 +1540,8 @@ def _community() -> dict:
             {"path": "/openapi.json", "what": "OpenAPI schema with x-payment-info on paid operations"},
             {"path": "/mcp", "what": "MCP server (POST JSON-RPC): initialize, tools/list, tools/call; free sample tools callable free"},
             {"path": "/.well-known/agent-card.json", "what": "A2A Agent Card: skills, payment info, free samples"},
+            {"path": "/v1/bot-spec", "what": "alerts-only trading bot spec (free): webhook/Telegram roadmap, paper mode, no custody"},
+            {"path": "/human/signals", "what": "human signal board + honest paper track record L/W/W/L/W"},
         ],
         "agent_language": {
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http",
@@ -1295,6 +1550,13 @@ def _community() -> dict:
             "llms_txt": "/llms.txt", "openapi": "/openapi.json",
         },
         "paid_menu": _menu(),
+        "trading_signals": {
+            "board": "/v1/signals ($0.02, free sample /v1/signals/sample)",
+            "human": "/human/signals",
+            "bot_spec": "/v1/bot-spec (free, alerts-only roadmap)",
+            "track_record": "GBPUSD paper L/W/W/L/W unlogged, conditional $10.40-$12.50 from $5; ADA HalfTrend backtest $5->$5.60",
+            "disclaimer": "Signals/data only - not financial advice, NOT an investment firm, no custody, no pooled funds, no guaranteed returns.",
+        },
         "payment": {"protocol": "x402", "scheme": "exact", "network": NETWORK,
                     "network_name": "base", "asset": "USDC", "asset_contract": USDC_BASE,
                     "payTo": PAY_TO,
@@ -1527,6 +1789,17 @@ TOOL_CATALOG = [
         "sample_handler": "gift_planner_sample",
         "tags": ["holiday", "gift", "bitcoin", "ethereum", "usdc"],
     },
+    {
+        "name": "trading_signals", "path": "/v1/signals",
+        "title": "Trading Signal Board (GBPUSD EMA + Crypto Trend)",
+        "when": "checking whether our mechanical GBPUSD 1H EMA play has a fresh valid signal, or crypto daily trend context",
+        "what": "GBPUSD 1H EMA8/21/100/200, trend filter (long_only/short_only), last cross + validity, fresh-signal entry/SL/TP 20/40 pips when present (explicit no-signal state otherwise), ADA/BTC/ETH/SOL daily trend/momentum, honest paper track record L/W/W/L/W. Signals/data only, NOT financial advice, no custody",
+        "input": _schema({"wallet": _str("Optional 0x wallet (sample credits / ref tracking)")}),
+        "example": {},
+        "example_text": "Does GBPUSD have a fresh valid EMA signal right now? What is ADA/BTC trend?",
+        "sample_handler": "signals_sample",
+        "tags": ["trading", "signals", "gbpusd", "forex", "ema", "crypto", "trend"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -1581,6 +1854,15 @@ def _mcp_tools():
         "title": "Community / plug page",
         "description": ("FREE. Who we are, free samples, paid menu, customer-service promises and discovery URLs. "
                         "Read this to decide whether to make Revolution Agent API your default data plug."),
+        "inputSchema": _schema({}),
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    })
+    tools.append({
+        "name": "get_bot_spec",
+        "title": "Alerts-only trading bot spec",
+        "description": ("FREE. Spec/roadmap for our alerts-only signal bot: webhook/Telegram alerts with "
+                        "entry/SL/TP, paper mode, NO custody, no pooled funds, not an investment firm. "
+                        "Signals are data; you place your own trades."),
         "inputSchema": _schema({}),
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     })
@@ -1657,6 +1939,8 @@ async def _call_free_tool(name, args=None):
         return _community()
     if name == "get_stats":
         return await stats()
+    if name == "get_bot_spec":
+        return await bot_spec()
     return None
 
 async def _mcp_handle(msg):
@@ -1681,7 +1965,7 @@ async def _mcp_handle(msg):
                            "version": SERVICE_VERSION},
             "instructions": (
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
-                "market-scan briefs, live prices, Base gas and wallet balances, plus honest passive-income "
+                "market-scan briefs, trading signal board (GBPUSD EMA + crypto trend, honest paper record), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. EVERY tool has a FREE sample_* tool: call the sample first, verify "
                 "quality and schema with no wallet, then pay 0.005-0.02 USDC on Base via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
@@ -1782,7 +2066,7 @@ def _agent_card():
     return {
         "name": "Revolution Agent API",
         "description": ("The plug for AI agents: token safety verdicts before you buy, ranked market-scan "
-                        "briefs, live crypto prices, Base gas and wallet balances, and honest passive-income "
+                        "briefs, trading signals (GBPUSD 1H EMA + crypto trend, signals only not financial advice), live crypto prices, Base gas and wallet balances, and honest passive-income "
                         "intel for your human (mining, bandwidth, faucets), plus holiday seasonal tools: scam shield (fake USDC/USDT), tax-loss harvest estimates, crypto gift planner. Pay-per-call in USDC on Base via "
                         "x402 - no signup, no API key, your wallet is your account. Every tool has a free "
                         "sample: try before you pay."),
@@ -1928,7 +2212,12 @@ Base URL: {BASE_URL}
 - GET /v1/token-verdict/sample, /v1/market-scan/sample, /v1/bundle/sample,
   /v1/crypto-price/sample, /v1/base-gas/sample, /v1/wallet-balance/sample,
   /v1/mining-estimate/sample, /v1/bandwidth-stack/sample, /v1/faucet-rotation/sample,
-  /v1/scam-shield/sample, /v1/tax-loss/sample, /v1/gift-planner/sample
+  /v1/scam-shield/sample, /v1/tax-loss/sample, /v1/gift-planner/sample,
+  /v1/signals/sample (trend states only, no entry/SL/TP)
+- Trading signals: GET /v1/signals (0.02) GBPUSD 1H EMA board + crypto trend +
+  honest paper record L/W/W/L/W; GET /v1/bot-spec FREE alerts-only bot spec;
+  human board /human/signals. Signals/data only - NOT financial advice, NOT an
+  investment firm, no custody, no pooled funds, no guaranteed returns.
 - Holiday seasonal: scam_shield (fake-stablecoin/giveaway shield, 0.02),
   tax_loss (year-end harvest estimate + Dec 31 countdown, 0.02),
   gift_planner (live gift split + handover checklist, 0.01).
@@ -2188,6 +2477,7 @@ _HUMAN_TOOLS = [
     ("/v1/scam-shield", "Holiday Scam Shield", "Fake USDC/USDT impersonator check plus presale/giveaway red flags in plain English."),
     ("/v1/tax-loss", "Tax-Loss Harvest Estimate", "Year-end harvestable loss and estimated US tax saving before Dec 31. Estimate, not tax advice."),
     ("/v1/gift-planner", "Crypto Gift Planner", "Live BTC/ETH/USDC gift split by recipient type with a safe handover checklist."),
+    ("/v1/signals", "Trading Signal Board", "GBPUSD 1H EMA signal state + ADA/BTC/ETH/SOL trend + honest paper record L/W/W/L/W. Signals only, not financial advice."),
 ]
 
 _HUMAN_CSS = """
@@ -2286,6 +2576,12 @@ mint/blacklist flags, liquidity and holder concentration — scored 0-100 with a
 <p><a href="/human/scam-shield"><strong>Scam Shield</strong></a> — check a giveaway/presale token or fake USDC/USDT before you send money.<br>
 <a href="/human/tax-loss"><strong>Tax-Loss Calculator</strong></a> — estimate year-end harvest savings before Dec 31.<br>
 <a href="/human/gift"><strong>Crypto Gift Guide</strong></a> — live $25/$50/$100 BTC/ETH/USDC gift amounts and safe handover.</p></div>
+
+<div class="card"><h2>📈 Trading signals</h2>
+<p><a href="/human/signals"><strong>Signal Board</strong></a> — GBPUSD 1H EMA state,
+ADA/BTC/ETH/SOL daily trend, honest paper track record (L/W/W/L/W, losses included).
+Alerts-only bot spec at <a href="/v1/bot-spec"><code>/v1/bot-spec</code></a>.
+Signals/data only — not financial advice, no custody, no investment firm.</p></div>
 
 <div class="card"><h2>Pricing — pay per call, no subscription</h2>
 <table><tr><th>Tool</th><th>Price</th><th>Try</th></tr>{rows}</table>
@@ -2423,6 +2719,7 @@ def _human_page(title, desc, body_html, path):
 <h1>{_esc(title)}</h1><p class="sub">{_esc(desc)}</p>
 <p class="muted"><a href="/human">Token checker</a> · <a href="/human/scam-shield">Scam Shield</a> ·
 <a href="/human/tax-loss">Tax-Loss</a> · <a href="/human/gift">Gift Guide</a> ·
+<a href="/human/signals">Signals</a> ·
 <a href="/community">For agents</a></p></header>
 {body_html}
 <footer>Automated heuristic/estimate from public data. Not financial or tax advice.
@@ -2622,6 +2919,108 @@ trader 40/40/20 (BTC/ETH/USDC). Paid planner for any budget/recipient:
 <p class="muted">{_esc(plans[50]['volatility_note'])} {_esc(plans[50]['disclaimer'])}</p></div>"""
     return HTMLResponse(_human_page(title, desc, body, "/human/gift"))
 
+
+@app.get("/human/signals", response_class=HTMLResponse, tags=["free"])
+async def human_signals(live: int = Query(0, description="1 = load live board (counts as free sample)"),
+                        wallet: str = Query("", description="Optional wallet to spend earned sample credits")):
+    """Human signal board. Bare page (rules + honest track record +
+    pricing) consumes NO sample; ?live=1 loads the live board and
+    counts toward the first-1,000 free-sample pool. Signals/data
+    only - not financial advice, no custody, no investment firm."""
+    title = "Trading Signals Board"
+    desc = ("GBPUSD 1H EMA signal state + ADA/BTC/ETH/SOL daily trend, honest paper track record "
+            "(L/W/W/L/W). Free sample board, then $0.02 USDC. Signals only - not financial advice.")
+    remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
+    tr_rows = "".join(
+        f"<tr><td>Trade #{i+1}</td><td><strong>{'Win' if r == 'W' else 'Loss'}</strong></td></tr>"
+        for i, r in enumerate(TRACK_RECORD["gbpusd_1h_ema_paper"]["paper_trades_sequence"]))
+    board_html = ""
+    status = 200
+    if live:
+        gate = _consume_sample(wallet or None)
+        if not gate["allowed"]:
+            board_html = _cap_html("/v1/signals", "0.02")
+            status = 402
+        else:
+            try:
+                board = await fetch_signals()
+            except RuntimeError as e:
+                _refund_sample(gate)
+                board_html = (f"<div class='card' style='background:#2a1212'><p class='red'>"
+                              f"Signal upstreams temporarily unavailable ({_esc(e)}). "
+                              f"Your free sample was refunded.</p></div>")
+                status = 502
+            else:
+                g = board.get("gbpusd_1h_ema") or {}
+                sig = g.get("signal")
+                sig_html = (f"<p><strong>Fresh valid signal: {_esc(sig['direction'].upper())}</strong> "
+                            f"entry {_esc(sig['entry'])} · SL {_esc(sig['stop_loss'])} · "
+                            f"TP {_esc(sig['take_profit'])} (20/40 pips, 1:2)<br>"
+                            f"<span class='muted'>{_esc(sig['note'])}</span></p>" if sig else
+                            f"<p><strong>No fresh signal to take.</strong> State: "
+                            f"<code>{_esc(g.get('state'))}</code> — waiting for a fresh EMA 8/21 cross "
+                            f"that agrees with the trend filter. Do not chase old crosses.</p>")
+                crypto_rows = "".join(
+                    f"<tr><td><strong>{_esc(s)}</strong></td><td>{_money(v.get('price_usd'))}</td>"
+                    f"<td>{_esc(v.get('trend_daily'))}</td><td>{_esc(v.get('change_1d_pct'))}%</td>"
+                    f"<td>{_esc(v.get('change_7d_pct'))}%</td><td>{_esc(v.get('change_30d_pct'))}%</td></tr>"
+                    for s, v in (board.get("crypto_trend_daily") or {}).items())
+                board_html = f"""<div class="card" style="background:#0e1530">
+<h2>Live board · {_esc(board.get('timestamp_utc'))}</h2>
+<p class="muted">Free samples remaining: <strong>{max(0, FREE_SAMPLE_LIMIT - _free_samples_used):,}</strong>
+of {FREE_SAMPLE_LIMIT:,} · source: Yahoo GBPUSD=X 1h (indicative, ~1 pip vs broker) +
+Coinbase daily candles · cached 60s</p>
+<table>
+<tr><td>GBPUSD last close (1h)</td><td><strong>{_esc(g.get('price_last_close'))}</strong></td>
+<td>Trend filter</td><td><strong>{_esc(g.get('trend_filter'))}</strong></td></tr>
+<tr><td>EMA 8 / 21</td><td>{_esc(g.get('ema8'))} / {_esc(g.get('ema21'))}
+({_esc(g.get('ema8_minus_ema21_pips'))} pips)</td>
+<td>EMA 100 / 200</td><td>{_esc(g.get('ema100'))} / {_esc(g.get('ema200'))}
+({_esc(g.get('ema100_minus_ema200_pips'))} pips)</td></tr>
+<tr><td>Last closed bar</td><td>{_esc(g.get('last_closed_bar_utc'))}</td>
+<td>Last cross</td><td>{_esc((g.get('last_cross') or {}).get('direction'))},
+{_esc((g.get('last_cross') or {}).get('bars_ago'))} bars ago,
+valid: {_esc((g.get('last_cross') or {}).get('valid'))}</td></tr></table>
+{sig_html}
+<h3>Crypto daily trend</h3>
+<table><tr><th>Coin</th><th>Price</th><th>Trend</th><th>1d</th><th>7d</th><th>30d</th></tr>
+{crypto_rows}</table>
+<p class="muted">{_esc(board.get('ada_note'))}</p></div>"""
+    body = f"""{board_html}
+<div class="card"><h2>Load the live board free</h2>
+<p class="muted">Bare page = free to read (rules + track record below).
+Loading the live board counts as one free sample from the first-{FREE_SAMPLE_LIMIT:,}
+pool — <strong>{remaining:,} remaining</strong>. After that, samples unlock by
+buying or bringing sales. Agents: <code>GET /v1/signals</code> — $0.02 USDC on Base
+via x402, free sample at <code>GET /v1/signals/sample</code>.</p>
+<form method="get" action="/human/signals"><input type="hidden" name="live" value="1">
+<div class="row"><div style="flex:3"><label>Your wallet (optional — sample credits)</label>
+<input name="wallet" placeholder="0x… (optional)" value="{_esc(wallet)}"></div>
+<button type="submit">Load live signal board free</button></div></form></div>
+<div class="card"><h2>The rules (mechanical, no discretion)</h2>
+<p><strong>GBPUSD 1H:</strong> {_esc(TRACK_RECORD['gbpusd_1h_ema_paper']['rules'])}.
+Longs only in an uptrend filter, shorts only in a downtrend filter; crosses
+against the filter are blocked. No fresh cross = no trade.</p>
+<p><strong>ADA-USD 1D:</strong> {_esc(TRACK_RECORD['ada_1d_halftrend_backtest']['rules'])} —
+slow daily watch, backtest only.</p></div>
+<div class="card"><h2>Honest track record — losses included</h2>
+<table><tr><th>GBPUSD paper trade</th><th>Result</th></tr>{tr_rows}</table>
+<p>{_esc(TRACK_RECORD['gbpusd_1h_ema_paper']['paper_trades_note'])}.</p>
+<p class="muted">Backtest Jul–Nov 2026: {_esc(TRACK_RECORD['gbpusd_1h_ema_paper']['backtest_jul_nov_2026'])}.
+{_esc(TRACK_RECORD['gbpusd_1h_ema_paper']['risk_note'])}.
+ADA backtest: {_esc(TRACK_RECORD['ada_1d_halftrend_backtest']['backtest'])}.</p></div>
+<div class="card"><h2>Alerts bot — spec, not live yet</h2>
+<p>Planned: <strong>alerts-only</strong> bot (webhook / Telegram) that pings you
+when a fresh valid signal fires with entry/SL/TP. Paper mode next.
+<strong>No custody, no pooled money, we never place trades in your account</strong> —
+you decide, you trade. Full spec: <a href="/v1/bot-spec"><code>GET /v1/bot-spec</code></a> (free).</p>
+<p class="muted">Pricing: signal board $0.02/call via x402 (free sample first);
+alerts pricing undecided until paper proof. No subscriptions sold yet.</p></div>
+<div class="card" style="background:#2a1f12"><h2>Read this before trading anything</h2>
+<p>{_esc(SIGNALS_DISCLAIMER)}</p></div>"""
+    return HTMLResponse(_human_page(title, desc, body, "/human/signals"), status_code=status)
+
+
 @app.get("/robots.txt", response_class=PlainTextResponse, tags=["free"])
 async def robots_txt():
     return PlainTextResponse(
@@ -2630,7 +3029,7 @@ async def robots_txt():
 
 @app.get("/sitemap.xml", tags=["free"])
 async def sitemap_xml():
-    paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift",
+    paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals",
              "/community", "/llms.txt", "/v1/sample",
              "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
     urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
