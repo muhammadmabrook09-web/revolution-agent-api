@@ -79,34 +79,90 @@ server.register(NETWORK, ExactEvmServerScheme())
 if SOLANA_ENABLED:
     server.register(SOLANA_NETWORK, ExactSvmServerScheme())
 
-def route(price, description):
+
+# Bazaar discovery metadata per paid route (x402 extensions.bazaar).
+# SDK: RouteConfig.extensions + declare_discovery_extension(); the
+# FastAPI payment_middleware auto-registers bazaar_resource_server_extension
+# when any route declares it, enriching the 402 PAYMENT-REQUIRED payload.
+try:
+    from x402.extensions.bazaar import declare_discovery_extension as _declare_bazaar
+    from x402.extensions.bazaar import OutputConfig as _BazaarOutput
+except Exception:  # older SDK without bazaar: serve without extension
+    _declare_bazaar = None
+    _BazaarOutput = None
+
+_BAZAAR_META = {
+    "/v1/mining-estimate": ({"khs": 4, "watts": 45}, [], {"xmr_per_day": 0.0003, "net_usd_day": -0.056}, ["mining", "monero"]),
+    "/v1/bandwidth-stack": ({"device": "laptop"}, [], {"stack": [], "realistic_total_usd_month": "10-30"}, ["passive-income", "bandwidth"]),
+    "/v1/faucet-rotation": ({"timezone": "America/Toronto"}, [], {"core": [], "realistic_btc_sats_day": "500-800"}, ["faucet", "free-crypto"]),
+    "/v1/crypto-price": ({"symbol": "BTC"}, [], {"symbol": "BTC", "price_usd": 100000.0}, ["crypto", "price"]),
+    "/v1/base-gas": ({"chain": "base"}, [], {"gas_gwei": 0.01, "block_number": 1}, ["base", "gas"]),
+    "/v1/wallet-balance": ({"address": USDC_BASE}, ["address"], {"eth_balance": 0.0, "usdc_balance": 0.0}, ["base", "wallet", "usdc"]),
+    "/v1/token-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"score": 100, "grade": "A", "action": "solid"}, ["token-safety", "honeypot", "risk"]),
+    "/v1/market-scan": ({"chain": "base"}, [], {"polymarket": {}, "defillama_yields": {}, "hyperliquid_funding": {}}, ["markets", "yield", "funding"]),
+    "/v1/bundle": ({"symbol": "BTC"}, [], {"price": {}, "base_gas": {}}, ["crypto", "price", "gas", "bundle"]),
+    "/v1/scam-shield": ({"chain": "base", "address": USDC_BASE}, ["address"], {"shield_score": 100, "action": "solid"}, ["scam", "fake-stablecoin", "token-safety"]),
+    "/v1/tax-loss": ({"symbol": "BTC", "buy_price": 100000, "amount": 0.01}, ["buy_price", "amount"], {"harvestable_loss_usd": 0.0, "estimated_tax_saving_usd": 0.0}, ["tax", "tax-loss-harvesting"]),
+    "/v1/signals": ({"board": "full"}, [], {"gbpusd": {}, "crypto_trend": {}}, ["trading", "signals", "gbpusd"]),
+    "/v1/trade-ticket": ({"symbol": "BTC", "direction": "long", "account_usd": 1000, "risk_pct": 1}, [], {"score": 80, "grade": "B", "action": "proceed_paper"}, ["trading", "risk", "position-sizing"]),
+    "/v1/gift-planner": ({"budget": 50, "recipient": "beginner"}, [], {"split": {}, "handover_checklist": []}, ["gift", "bitcoin", "usdc"]),
+    "/v1/token-exitability": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "exitable", "score": 100, "max_sellable_usd": {}}, ["liquidity", "slippage", "exit", "risk"]),
+    "/v1/pre-sign-check": ({"chain": "base", "to": USDC_BASE, "data": "0x", "value_eth": 0}, ["to"], {"risk_score": 0, "action": "sign"}, ["security", "approval", "pre-sign", "risk"]),
+    "/v1/hyperliquid-scan": ({"min_volume_usd": 1000000, "limit": 10}, [], {"top_dislocations": [], "most_positive_funding": []}, ["hyperliquid", "funding", "perps"]),
+    "/v1/polymarket-edge": ({"size_usd": 100}, [], {"markets": [], "verdict": "no_trade"}, ["polymarket", "prediction-markets", "edge"]),
+    "/v1/package-verdict": ({"ecosystem": "npm", "name": "lodash", "version": "4.17.20"}, ["name"], {"verdict": "caution", "vulnerability_count": 1}, ["security", "npm", "pypi", "vulnerabilities"]),
+    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.01, "accepts": []}, ["x402", "preflight", "trust"]),
+}
+
+def _bazaar_extension(path):
+    if _declare_bazaar is None or path not in _BAZAAR_META:
+        return None
+    example, required, output_example, _tags = _BAZAAR_META[path]
+    props = {}
+    for k, v in example.items():
+        props[k] = {"type": "number" if isinstance(v, (int, float)) and not isinstance(v, bool)
+                    else "string", "example": v}
+    return _declare_bazaar(
+        input=dict(example),
+        input_schema={"properties": props, "required": required},
+        output=_BazaarOutput(example=dict(output_example)))
+
+def route(price, description, path=None):
     accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
     if SOLANA_ENABLED:
         accepts.append(PaymentOption(scheme="exact", price=price,
                                      network=SOLANA_NETWORK, pay_to=PAY_TO_SOLANA))
+    meta = _BAZAAR_META.get(path or "", (None, None, None, []))
     return RouteConfig(
         accepts=accepts,
         description=description,
         mime_type="application/json",
+        service_name="Revolution Agent API",
+        tags=list(meta[3]),
+        extensions=_bazaar_extension(path) if path else None,
     )
 
 routes = {
-    "GET /v1/mining-estimate": route("$0.005", "Monero CPU mining profitability estimate from hashrate and power draw. Returns XMR/day, gross and electricity cost."),
-    "GET /v1/bandwidth-stack": route("$0.01", "Current bandwidth-sharing app stack with rates, cashout minimums and safety rules for phone/laptop passive income."),
-    "GET /v1/faucet-rotation": route("$0.01", "Daily crypto faucet claim rotation with cadences, realistic sats/day and safety warnings."),
-    "GET /v1/crypto-price": route("$0.005", "Live crypto spot price in USD for a symbol such as BTC, ETH, SOL or ADA. Returns price, pair and source."),
-    "GET /v1/base-gas": route("$0.005", "Current Base mainnet gas price in wei and gwei plus latest block number. Use before sending a Base transaction."),
-    "GET /v1/wallet-balance": route("$0.005", "Base mainnet ETH and USDC balance for a 0x wallet address. Returns balances in ETH and USDC."),
-    "GET /v1/token-verdict": route("$0.01", "Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. Free sample at /v1/token-verdict/sample."),
-    "GET /v1/market-scan": route("$0.01", "Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
-    "GET /v1/bundle": route("$0.01", "Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
-    "GET /v1/scam-shield": route("$0.01", "Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. Free sample at /v1/scam-shield/sample."),
-    "GET /v1/tax-loss": route("$0.01", "Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. Free sample at /v1/tax-loss/sample."),
-    "GET /v1/signals": route("$0.01", "Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. Free sample at /v1/signals/sample."),
-    "GET /v1/trade-ticket": route("$0.01", "Agent trade-ticket risk checker (paper only): submit symbol, direction, entry, stop, target, account and risk pct; returns live price, R:R, position size for your risk budget, max loss/gain, trend alignment, token verdict if address given, warnings, A-F grade and proceed_paper/caution/reject. No custody, no execution, not financial advice. Free sample at /v1/trade-ticket/sample."),
-    "GET /v1/gift-planner": route("$0.01", "Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. Free sample at /v1/gift-planner/sample."),
-    "GET /v1/token-exitability": route("$0.01", "Token exitability verdict at half the $0.02 market price for token verdicts: before buying at size: pool depth/liquidity, max sellable USD at 1/3/5% slippage (constant-product estimate), estimated slippage/proceeds for your amount_usd, buy/sell tax, honeypot/mint/blacklist/proxy flags, holder concentration, exitable/caution/trapped verdict, score, confidence. Chains: base, ethereum, bsc. Free sample at /v1/token-exitability/sample."),
-    "GET /v1/pre-sign-check": route("$0.01", "Pre-sign transaction/approval risk check at half the $0.02 market price: decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. Free sample at /v1/pre-sign-check/sample."),
+    "GET /v1/mining-estimate": route("$0.005", path="/v1/mining-estimate", description="Monero CPU mining profitability estimate from hashrate and power draw. Returns XMR/day, gross and electricity cost."),
+    "GET /v1/bandwidth-stack": route("$0.01", path="/v1/bandwidth-stack", description="Current bandwidth-sharing app stack with rates, cashout minimums and safety rules for phone/laptop passive income."),
+    "GET /v1/faucet-rotation": route("$0.01", path="/v1/faucet-rotation", description="Daily crypto faucet claim rotation with cadences, realistic sats/day and safety warnings."),
+    "GET /v1/crypto-price": route("$0.005", path="/v1/crypto-price", description="Live crypto spot price in USD for a symbol such as BTC, ETH, SOL or ADA. Returns price, pair and source."),
+    "GET /v1/base-gas": route("$0.005", path="/v1/base-gas", description="Current Base mainnet gas price in wei and gwei plus latest block number. Use before sending a Base transaction."),
+    "GET /v1/wallet-balance": route("$0.005", path="/v1/wallet-balance", description="Base mainnet ETH and USDC balance for a 0x wallet address. Returns balances in ETH and USDC."),
+    "GET /v1/token-verdict": route("$0.01", path="/v1/token-verdict", description="Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. Free sample at /v1/token-verdict/sample."),
+    "GET /v1/market-scan": route("$0.01", path="/v1/market-scan", description="Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
+    "GET /v1/bundle": route("$0.01", path="/v1/bundle", description="Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
+    "GET /v1/scam-shield": route("$0.01", path="/v1/scam-shield", description="Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. Free sample at /v1/scam-shield/sample."),
+    "GET /v1/tax-loss": route("$0.01", path="/v1/tax-loss", description="Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. Free sample at /v1/tax-loss/sample."),
+    "GET /v1/signals": route("$0.01", path="/v1/signals", description="Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. Free sample at /v1/signals/sample."),
+    "GET /v1/trade-ticket": route("$0.01", path="/v1/trade-ticket", description="Agent trade-ticket risk checker (paper only): submit symbol, direction, entry, stop, target, account and risk pct; returns live price, R:R, position size for your risk budget, max loss/gain, trend alignment, token verdict if address given, warnings, A-F grade and proceed_paper/caution/reject. No custody, no execution, not financial advice. Free sample at /v1/trade-ticket/sample."),
+    "GET /v1/gift-planner": route("$0.01", path="/v1/gift-planner", description="Crypto gift planner: live BTC/ETH/USDC amounts for a budget, suggested split by recipient type (beginner/cautious/trader/teen/parent), safe handover checklist and seed-phrase warning. Free sample at /v1/gift-planner/sample."),
+    "GET /v1/token-exitability": route("$0.01", path="/v1/token-exitability", description="Token exitability verdict at half the $0.02 market price for token verdicts: before buying at size: pool depth/liquidity, max sellable USD at 1/3/5% slippage (constant-product estimate), estimated slippage/proceeds for your amount_usd, buy/sell tax, honeypot/mint/blacklist/proxy flags, holder concentration, exitable/caution/trapped verdict, score, confidence. Chains: base, ethereum, bsc. Free sample at /v1/token-exitability/sample."),
+    "GET /v1/hyperliquid-scan": route("$0.005", path="/v1/hyperliquid-scan", description="Hyperliquid dislocation scanner below the $0.01-0.02 market-data competitor band: funding APR extremes, mark-vs-oracle basis bps, open interest USD and OI/volume crowding, anomaly score, crowded_long/crowded_short/basis_dislocation verdicts. Cached 60s. Free sample at /v1/hyperliquid-scan/sample."),
+    "GET /v1/polymarket-edge": route("$0.005", path="/v1/polymarket-edge", description="Polymarket executable-edge check at half the $0.01 competitor price: walk the real CLOB book at your size_usd per leg, depth, spread, slippage vs mid, taker-fee-adjusted effective price, complement sum vs $1 payout, trade/caution/no_trade verdict. slug optional (default top liquid markets). Free sample at /v1/polymarket-edge/sample."),
+    "GET /v1/package-verdict": route("$0.005", path="/v1/package-verdict", description="Package install verdict for coding agents: npm/PyPI known vulnerabilities from OSV.dev for your exact version, fixed versions, severity, typosquat lookalike check vs popular packages, install/caution/do_not_install verdict. Free sample at /v1/package-verdict/sample."),
+    "GET /v1/x402-preflight": route("$0.003", path="/v1/x402-preflight", description="x402 buy-or-skip preflight: probe another public https x402 endpoint unpaid, parse 402 accepts (price/network/payTo/asset), flag broken listings and unknown USDC, check free-sample availability, buy/caution/skip verdict. Cheaper than one bad paid call. Free sample at /v1/x402-preflight/sample."),
+    "GET /v1/pre-sign-check": route("$0.01", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check at half the $0.02 market price: decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. Free sample at /v1/pre-sign-check/sample."),
 }
 
 PRICES = {
@@ -126,6 +182,10 @@ PRICES = {
     "/v1/trade-ticket": "0.01",
     "/v1/token-exitability": "0.01",
     "/v1/pre-sign-check": "0.01",
+    "/v1/hyperliquid-scan": "0.005",
+    "/v1/polymarket-edge": "0.005",
+    "/v1/package-verdict": "0.005",
+    "/v1/x402-preflight": "0.003",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -232,8 +292,14 @@ async def x402_mw(request: Request, call_next):
     # Pre-payment validation for exitability / pre-sign: never take a
     # payment for a request that will 400 on invalid inputs.
     _validators = {"/v1/token-exitability": "_validate_exitability_params",
-                   "/v1/pre-sign-check": "_validate_pre_sign_params"}
-    if request.url.path in _validators and _validators[request.url.path] in globals():
+                   "/v1/pre-sign-check": "_validate_pre_sign_params",
+                   "/v1/hyperliquid-scan": "_validate_hyperliquid_params",
+                   "/v1/polymarket-edge": "_validate_polymarket_params",
+                   "/v1/package-verdict": "_validate_package_params",
+                   "/v1/x402-preflight": "_validate_preflight_params"}
+    _meaningful = {k: v for k, v in request.query_params.items()
+                   if k not in ("ref", "wallet")}
+    if _meaningful and request.url.path in _validators and _validators[request.url.path] in globals():
         _err = globals()[_validators[request.url.path]](dict(request.query_params))
         if _err:
             response = JSONResponse(status_code=400, content={"error": _err})
@@ -253,7 +319,7 @@ async def x402_mw(request: Request, call_next):
 
 SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
 FREE_ENDPOINTS = [{"path": p, "price_usdc": "0", "free": True} for p in
-                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats"]]
+                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/v1/wishlist", "/v1/wishlist/board"]]
 
 @app.get("/")
 async def root(request: Request):
@@ -1233,6 +1299,627 @@ async def market_scan(chain: str = Query("base", description="Yield chain focus;
 
 
 
+# --- Most-selling tools, priced below competitors ---------------------
+# Hyperliquid dislocation $0.005 (market data elsewhere $0.01-0.02),
+# Polymarket executable edge $0.005 (competitor $0.01), package install
+# verdict $0.005, x402 preflight $0.003. Free public upstreams only:
+# Hyperliquid info API, Polymarket Gamma+CLOB, OSV.dev + registries,
+# and our own probe of the target x402 endpoint. Cached 60s.
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+# --- 1) Hyperliquid dislocation scanner ---
+def _validate_hyperliquid_params(q):
+    try:
+        mv = float(q.get("min_volume_usd", 1_000_000))
+        limit = int(q.get("limit", 10))
+    except (TypeError, ValueError):
+        return "min_volume_usd and limit must be numbers"
+    if not (0 <= mv <= 1e12):
+        return "min_volume_usd must be between 0 and 1e12"
+    if not (1 <= limit <= 50):
+        return "limit must be between 1 and 50"
+    return None
+
+async def fetch_hyperliquid_scan(min_volume_usd=1_000_000.0, limit=10):
+    err = _validate_hyperliquid_params(
+        {"min_volume_usd": min_volume_usd, "limit": limit})
+    if err:
+        raise ValueError(err)
+    key = f"hl-scan:{min_volume_usd}:{limit}"
+    cached = _cache_get(key)
+    if cached:
+        return cached
+    async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT) as client:
+        r = await client.post("https://api.hyperliquid.xyz/info",
+                              json={"type": "metaAndAssetCtxs"},
+                              headers={"User-Agent": "RevolutionAgentAPI/1.0"})
+    r.raise_for_status()
+    meta, ctxs = r.json()
+    rows = []
+    for asset, ctx in zip(meta.get("universe") or [], ctxs or []):
+        if asset.get("isDelisted"):
+            continue
+        funding = _f(ctx.get("funding"))
+        volume = _f(ctx.get("dayNtlVlm")) or 0.0
+        mark = _f(ctx.get("markPx"))
+        oracle = _f(ctx.get("oraclePx"))
+        oi = _f(ctx.get("openInterest"))
+        if funding is None or volume < min_volume_usd or not mark:
+            continue
+        funding_ann = funding * 24 * 365 * 100
+        basis_bps = ((mark - oracle) / oracle * 10_000) if oracle else None
+        oi_usd = (oi * mark) if oi is not None else None
+        crowding = (oi_usd / volume) if (oi_usd is not None and volume) else None
+        # Anomaly: funding carry dominates, basis + crowding add.
+        score = (min(abs(funding_ann), 500) / 5.0
+                 + min(abs(basis_bps or 0), 200) / 4.0
+                 + min(crowding or 0, 5) * 6)
+        if funding_ann >= 50:
+            verdict = "crowded_long_funding_rich"
+            action = "longs pay heavily; short carry / avoid chasing longs"
+        elif funding_ann <= -50:
+            verdict = "crowded_short_funding_rich"
+            action = "shorts pay heavily; long carry / squeeze risk for shorts"
+        elif basis_bps is not None and abs(basis_bps) >= 30:
+            verdict = "basis_dislocation"
+            action = "mark dislocated vs oracle; check before market orders"
+        elif crowding is not None and crowding >= 2:
+            verdict = "crowded_positioning"
+            action = "open interest large vs daily volume; liquidation cascade risk"
+        else:
+            verdict = "normal"
+            action = "no extreme dislocation"
+        rows.append({
+            "symbol": asset.get("name"), "mark_price": mark,
+            "oracle_price": oracle,
+            "basis_bps": round(basis_bps, 2) if basis_bps is not None else None,
+            "funding_rate_hourly": funding,
+            "funding_annualized_pct": round(funding_ann, 2),
+            "open_interest": oi,
+            "open_interest_usd": round(oi_usd, 2) if oi_usd is not None else None,
+            "volume_24h_usd": round(volume, 2),
+            "oi_to_volume_ratio": round(crowding, 3) if crowding is not None else None,
+            "anomaly_score": round(score, 2),
+            "verdict": verdict, "action": action})
+    if not rows:
+        raise RuntimeError("hyperliquid: no assets passed the volume filter")
+    by_anomaly = sorted(rows, key=lambda x: x["anomaly_score"], reverse=True)
+    by_funding = sorted(rows, key=lambda x: x["funding_annualized_pct"], reverse=True)
+    out = {
+        "as_of": _now_iso(), "source": "Hyperliquid public info API (metaAndAssetCtxs)",
+        "price_note": "$0.005 - below the $0.01-0.02 market-data competitor band",
+        "filter": {"min_volume_usd": min_volume_usd, "assets_scanned": len(rows)},
+        "top_dislocations": by_anomaly[:limit],
+        "most_positive_funding": by_funding[:5],
+        "most_negative_funding": by_funding[-5:][::-1],
+        "how_to_read": ("Positive funding: longs pay shorts. High |funding APR| + "
+                        "basis dislocation + OI/volume crowding = anomaly_score. "
+                        "Verdict is a dislocation flag, not a trade signal."),
+        "disclaimer": "Public market data brief; not financial advice.",
+    }
+    return _cache_put(key, out)
+
+@app.get("/v1/hyperliquid-scan")
+async def hyperliquid_scan(min_volume_usd: float = Query(1_000_000, description="Minimum 24h volume USD filter"),
+                           limit: int = Query(10, description="Top dislocations to return (1-50)")):
+    """PAID $0.005 Hyperliquid funding/OI/basis dislocation scanner."""
+    try:
+        return await fetch_hyperliquid_scan(min_volume_usd, limit)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": f"hyperliquid upstream failed: {str(e)[:200]}"})
+
+# --- 2) Polymarket executable-edge check ---
+_POLY_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
+
+def _validate_polymarket_params(q):
+    slug = str(q.get("slug") or "").strip().lower()
+    if slug and not _POLY_SLUG_RE.match(slug):
+        return "slug must be lowercase letters, digits and hyphens"
+    try:
+        size = float(q.get("size_usd", 100))
+    except (TypeError, ValueError):
+        return "size_usd must be a number > 0"
+    if not (0 < size <= 100_000):
+        return "size_usd must be > 0 and <= 100000"
+    return None
+
+def _poly_levels(book, side):
+    levels = []
+    for lv in (book or {}).get(side) or []:
+        p, s = _f(lv.get("price")), _f(lv.get("size"))
+        if p is not None and s is not None and 0 < p < 1 and s > 0:
+            levels.append((p, s))
+    # CLOB returns asks descending / bids ascending in practice; sort
+    # defensively: asks cheapest first, bids highest first.
+    levels.sort(key=lambda x: x[0], reverse=(side == "bids"))
+    return levels
+
+def _poly_walk(levels, size_usd, fee_rate):
+    """Walk the book spending size_usd (buy) - returns executable stats."""
+    spent = shares = 0.0
+    for price, qty in levels:
+        take_usd = min(price * qty, size_usd - spent)
+        if take_usd <= 0:
+            break
+        spent += take_usd
+        shares += take_usd / price
+        if spent >= size_usd:
+            break
+    if not shares:
+        return {"filled_usd": 0.0, "shares": 0.0, "avg_price": None,
+                "fee_usd": 0.0, "effective_price": None, "fully_filled": False}
+    avg = spent / shares
+    fee = spent * fee_rate
+    return {"filled_usd": round(spent, 2), "shares": round(shares, 4),
+            "avg_price": round(avg, 6), "fee_usd": round(fee, 4),
+            "effective_price": round((spent + fee) / shares, 6),
+            "fully_filled": spent >= size_usd - 0.01}
+
+async def _poly_book(token_id):
+    return await _get_json(f"https://clob.polymarket.com/book?token_id={token_id}")
+
+async def _poly_market_edge(m, size_usd):
+    try:
+        outcomes = _json.loads(m.get("outcomes") or "[]")
+        prices = [float(x) for x in _json.loads(m.get("outcomePrices") or "[]")]
+        tokens = _json.loads(m.get("clobTokenIds") or "[]")
+    except Exception:
+        outcomes, prices, tokens = [], [], []
+    fee_rate = ((_f(m.get("takerBaseFee")) or 0) / 10_000.0
+                if m.get("feesEnabled") else 0.0)
+    legs = []
+    books = []
+    if tokens:
+        books = await asyncio.gather(
+            *[_poly_book(t) for t in tokens[:2]], return_exceptions=True)
+    for i, book in enumerate(books):
+        if isinstance(book, Exception):
+            legs.append({"outcome": outcomes[i] if i < len(outcomes) else str(i),
+                         "error": str(book)[:160]})
+            continue
+        bids, asks = _poly_levels(book, "bids"), _poly_levels(book, "asks")
+        best_bid = bids[0][0] if bids else None
+        best_ask = asks[0][0] if asks else None
+        mid = ((best_bid + best_ask) / 2) if (best_bid and best_ask) else (
+            prices[i] if i < len(prices) else None)
+        buy = _poly_walk(asks, size_usd, fee_rate)
+        depth_ask_usd = round(sum(p * s for p, s in asks), 2)
+        depth_bid_usd = round(sum(p * s for p, s in bids), 2)
+        legs.append({
+            "outcome": outcomes[i] if i < len(outcomes) else str(i),
+            "quoted_price": prices[i] if i < len(prices) else None,
+            "best_bid": best_bid, "best_ask": best_ask,
+            "spread": round(best_ask - best_bid, 6) if (best_bid and best_ask) else None,
+            "mid": round(mid, 6) if mid else None,
+            "ask_depth_usd": depth_ask_usd, "bid_depth_usd": depth_bid_usd,
+            "buy_at_size": buy,
+            "slippage_vs_mid_pct": (round((buy["avg_price"] - mid) / mid * 100, 3)
+                                    if buy["avg_price"] and mid else None)})
+    # Complement check: buying every outcome at effective price < $1 is
+    # a locked gross edge before resolution risk/fees already included.
+    eff = [l["buy_at_size"]["effective_price"] for l in legs
+           if l.get("buy_at_size") and l["buy_at_size"]["effective_price"]]
+    complement_sum = round(sum(eff), 6) if len(eff) >= 2 else None
+    spreads = [l["spread"] for l in legs if l.get("spread") is not None]
+    max_spread = max(spreads) if spreads else None
+    filled = all(l.get("buy_at_size", {}).get("fully_filled") for l in legs) if legs else False
+    if complement_sum is not None and complement_sum < 0.99 and filled:
+        verdict, why = "trade", (f"all outcomes executable at {complement_sum} total "
+                                 f"(< $1.00) at ${size_usd:g} per leg, fees included")
+    elif not legs or not filled:
+        verdict, why = "no_trade", "book too thin to fill your size on every leg"
+    elif max_spread is not None and max_spread > 0.05:
+        verdict, why = "no_trade", f"spread {max_spread} is wide; edge eaten by crossing"
+    elif complement_sum is not None and complement_sum < 1.0:
+        verdict, why = "caution", (f"complement sum {complement_sum} barely under $1; "
+                                   "fees/slippage at larger size likely erase it")
+    else:
+        verdict, why = "no_trade", ("no executable complement edge at your size; "
+                                    "quoted prices are not fillable prices")
+    return {"question": m.get("question"), "slug": m.get("slug"),
+            "end_date": m.get("endDate"),
+            "volume_24h_usd": m.get("volume24hr"),
+            "liquidity_usd": m.get("liquidityNum"),
+            "taker_fee_rate": fee_rate, "size_usd_per_leg": size_usd,
+            "legs": legs, "complement_effective_sum": complement_sum,
+            "max_spread": max_spread, "verdict": verdict, "why": why}
+
+async def fetch_polymarket_edge(slug=None, size_usd=100.0):
+    err = _validate_polymarket_params({"slug": slug or "", "size_usd": size_usd})
+    if err:
+        raise ValueError(err)
+    slug = (slug or "").strip().lower()
+    key = f"poly-edge:{slug or 'top'}:{size_usd}"
+    cached = _cache_get(key)
+    if cached:
+        return cached
+    if slug:
+        markets = await _get_json(
+            f"https://gamma-api.polymarket.com/markets?slug={slug}")
+        if not markets:
+            raise ValueError(f"no Polymarket market found for slug '{slug}'")
+        markets = markets[:1]
+    else:
+        markets = await _get_json(
+            "https://gamma-api.polymarket.com/markets?active=true&closed=false"
+            "&limit=5&order=volume24hr&ascending=false")
+    results = await asyncio.gather(
+        *[_poly_market_edge(m, size_usd) for m in markets],
+        return_exceptions=True)
+    checked, errors = [], []
+    for res in results:
+        if isinstance(res, Exception):
+            errors.append(str(res)[:200])
+        else:
+            checked.append(res)
+    if not checked:
+        raise RuntimeError(f"polymarket upstreams failed: {errors}")
+    out = {"as_of": _now_iso(),
+           "source": "Polymarket Gamma + CLOB public APIs (derived calculations)",
+           "price_note": "$0.005 - half the $0.01 competitor price",
+           "mode": "single_market" if slug else "top_liquid_markets",
+           "size_usd_per_leg": size_usd, "markets": checked,
+           "how_to_read": ("Executable edge = walking the real CLOB book at your "
+                           "size, taker fee included. complement_effective_sum < 1 "
+                           "means buying all outcomes costs less than the $1 payout."),
+           "disclaimer": "Executable-price check only; not financial advice, no outcome prediction."}
+    if errors:
+        out["errors"] = errors
+    return _cache_put(key, out)
+
+@app.get("/v1/polymarket-edge")
+async def polymarket_edge(slug: str = Query(None, description="Polymarket market slug; omit for top liquid markets"),
+                          size_usd: float = Query(100, description="USD size per outcome leg to test executability")):
+    """PAID $0.005 Polymarket executable-edge check (half competitor price)."""
+    try:
+        return await fetch_polymarket_edge(slug, size_usd)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": f"polymarket upstream failed: {str(e)[:200]}"})
+
+# --- 3) Package install verdict (npm / PyPI) ---
+_POPULAR_PACKAGES = {
+    "npm": ["lodash", "express", "react", "axios", "chalk", "commander",
+            "debug", "request", "moment", "underscore", "uuid", "dotenv",
+            "typescript", "webpack", "eslint", "prettier", "jest", "vue",
+            "angular", "next", "socket.io", "mongoose", "jsonwebtoken",
+            "bcrypt", "cors", "body-parser", "nodemon", "yargs", "inquirer",
+            "semver", "glob", "rimraf", "mkdirp", "ws", "zod", "prisma"],
+    "pypi": ["requests", "numpy", "pandas", "flask", "django", "pytest",
+             "setuptools", "pip", "wheel", "urllib3", "certifi", "idna",
+             "charset-normalizer", "click", "jinja2", "werkzeug", "sqlalchemy",
+             "pydantic", "fastapi", "uvicorn", "httpx", "aiohttp", "boto3",
+             "botocore", "pyyaml", "pillow", "scipy", "matplotlib",
+             "scikit-learn", "tensorflow", "torch", "openai", "anthropic",
+             "cryptography", "paramiko", "beautifulsoup4", "lxml"],
+}
+_PKG_NAME_RE = re.compile(r"^(@[a-z0-9][a-z0-9._-]{0,99}/)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,213}$")
+_PKG_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+!~-]{0,63}$")
+
+def _validate_package_params(q):
+    eco = str(q.get("ecosystem", "npm")).strip().lower()
+    if eco not in ("npm", "pypi"):
+        return "ecosystem must be 'npm' or 'pypi'"
+    name = str(q.get("name", "")).strip()
+    if not _PKG_NAME_RE.match(name):
+        return "name must be a valid npm/PyPI package name"
+    version = str(q.get("version") or "").strip()
+    if version and not _PKG_VERSION_RE.match(version):
+        return "version contains invalid characters"
+    return None
+
+def _levenshtein(a, b):
+    if abs(len(a) - len(b)) > 3:
+        return 99
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                           prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+def _typosquat_check(ecosystem, name):
+    base = name.split("/")[-1].lower().replace("_", "-")
+    hits = []
+    for pop in _POPULAR_PACKAGES[ecosystem]:
+        if base == pop:
+            return {"is_popular_package": True, "lookalikes": []}
+        d = _levenshtein(base, pop)
+        squashed = base.replace("-", "") == pop.replace("-", "")
+        if d <= 2 or (squashed and base != pop):
+            hits.append({"similar_to": pop, "edit_distance": d})
+    hits.sort(key=lambda h: h["edit_distance"])
+    return {"is_popular_package": False, "lookalikes": hits[:3]}
+
+async def fetch_package_verdict(ecosystem="npm", name="lodash", version=None):
+    err = _validate_package_params(
+        {"ecosystem": ecosystem, "name": name, "version": version or ""})
+    if err:
+        raise ValueError(err)
+    ecosystem = ecosystem.strip().lower()
+    name = name.strip()
+    version = (version or "").strip() or None
+    key = f"pkg:{ecosystem}:{name.lower()}:{version or 'latest'}"
+    cached = _cache_get(key)
+    if cached:
+        return cached
+    latest = None
+    if ecosystem == "npm":
+        reg = await _get_json(f"https://registry.npmjs.org/{name}")
+        latest = (reg.get("dist-tags") or {}).get("latest")
+    else:
+        reg = await _get_json(f"https://pypi.org/pypi/{name}/json")
+        latest = (reg.get("info") or {}).get("version")
+    checked_version = version or latest
+    if not checked_version:
+        raise RuntimeError("registry returned no latest version")
+    osv_eco = "npm" if ecosystem == "npm" else "PyPI"
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.post(
+            "https://api.osv.dev/v1/query",
+            json={"package": {"name": name, "ecosystem": osv_eco},
+                  "version": checked_version},
+            headers={"User-Agent": "RevolutionAgentAPI/1.0"})
+    r.raise_for_status()
+    vulns = []
+    for v in (r.json().get("vulns") or []):
+        fixed = []
+        for aff in v.get("affected") or []:
+            for rng in aff.get("ranges") or []:
+                for ev in rng.get("events") or []:
+                    if ev.get("fixed"):
+                        fixed.append(ev["fixed"])
+        sev = ((v.get("database_specific") or {}).get("severity")
+               or next((s.get("score") for s in v.get("severity") or []), None))
+        vulns.append({"id": v.get("id"), "aliases": v.get("aliases") or [],
+                      "summary": (v.get("summary") or "")[:200],
+                      "severity": sev, "fixed_versions": sorted(set(fixed))})
+    typo = _typosquat_check(ecosystem, name)
+    sev_rank = {"CRITICAL": 4, "HIGH": 3, "MODERATE": 2, "MEDIUM": 2, "LOW": 1}
+    worst = max((sev_rank.get(str(v["severity"]).upper(), 2) for v in vulns),
+                default=0)
+    flags = []
+    if typo["lookalikes"]:
+        flags.append("name closely resembles popular package(s): "
+                     + ", ".join(h["similar_to"] for h in typo["lookalikes"])
+                     + " - possible typosquat")
+    if vulns:
+        flags.append(f"{len(vulns)} known vulnerabilit"
+                     f"{'y' if len(vulns) == 1 else 'ies'} in {checked_version}")
+    if version and latest and version != latest:
+        flags.append(f"not latest (latest is {latest})")
+    if typo["lookalikes"] and not typo["is_popular_package"]:
+        verdict = "do_not_install"
+    elif worst >= 3:
+        verdict = "do_not_install"
+    elif vulns or (version and latest and version != latest):
+        verdict = "caution"
+    else:
+        verdict = "install"
+    fixed_all = sorted({f for v in vulns for f in v["fixed_versions"]})
+    out = {"as_of": _now_iso(),
+           "source": "OSV.dev (open vulnerability data) + npm/PyPI registry",
+           "price_note": "$0.005 single check - below competitor vuln-check prices",
+           "ecosystem": ecosystem, "name": name,
+           "checked_version": checked_version, "latest_version": latest,
+           "verdict": verdict,
+           "action": {"install": "no known vulns or typosquat signals; install normally",
+                      "caution": "upgrade to a fixed/latest version first, then re-check",
+                      "do_not_install": "do not install this name/version"}[verdict],
+           "vulnerabilities": vulns, "vulnerability_count": len(vulns),
+           "fixed_versions": fixed_all,
+           "typosquat": typo, "flags": flags,
+           "disclaimer": ("Known-vulnerability + name check only; absence of OSV "
+                          "records is not proof a package is safe.")}
+    return _cache_put(key, out)
+
+@app.get("/v1/package-verdict")
+async def package_verdict(ecosystem: str = Query("npm", description="npm or pypi"),
+                          name: str = Query(..., description="Package name, e.g. lodash or requests"),
+                          version: str = Query(None, description="Version to check; omit for latest")):
+    """PAID $0.005 package install verdict (OSV vulns + typosquat)."""
+    try:
+        return await fetch_package_verdict(ecosystem, name, version)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return JSONResponse(status_code=400, content={
+                "error": f"package '{name}' not found on {ecosystem}"})
+        return JSONResponse(status_code=502, content={"error": f"upstream HTTP {e.response.status_code}"})
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": f"package upstream failed: {str(e)[:200]}"})
+
+# --- 4) x402 preflight (buy-or-skip another x402 endpoint) ---
+import ipaddress as _ipaddress
+import socket as _socket
+from urllib.parse import urlparse as _urlparse
+
+def _validate_preflight_params(q):
+    url = str(q.get("url", "")).strip()
+    if not url or len(url) > 2048:
+        return "url is required (max 2048 chars)"
+    try:
+        p = _urlparse(url)
+    except Exception:
+        return "url could not be parsed"
+    if p.scheme != "https":
+        return "url must be https:// (public endpoints only)"
+    if p.username or p.password:
+        return "url must not contain credentials"
+    if not p.hostname:
+        return "url must contain a hostname"
+    host = p.hostname.lower()
+    if host in ("localhost",) or host.endswith((".local", ".internal", ".lan")):
+        return "url host is not a public endpoint"
+    try:
+        ip = _ipaddress.ip_address(host)
+        if not ip.is_global:
+            return "url host IP is not public"
+    except ValueError:
+        pass  # hostname, resolved + checked at fetch time
+    return None
+
+async def _assert_public_host(hostname):
+    """SSRF guard: every resolved address must be globally routable.
+    (Residual DNS-rebinding TOCTOU exists; redirects are not followed.)"""
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(hostname, 443, proto=_socket.IPPROTO_TCP)
+    if not infos:
+        raise ValueError("hostname did not resolve")
+    # Some egress proxies use fake-IP DNS in 198.18.0.0/15 (benchmarking
+    # range) for public hosts; allow that range only when a proxy is
+    # configured (traffic then leaves via the proxy, not directly).
+    # Literal 198.18.x URLs stay blocked in the validator above.
+    _proxied = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"))
+    _fake_ip_net = _ipaddress.ip_network("198.18.0.0/15")
+    for info in infos:
+        ip = _ipaddress.ip_address(info[4][0])
+        if ip.is_global:
+            continue
+        if _proxied and ip.version == 4 and ip in _fake_ip_net:
+            continue
+        raise ValueError("hostname resolves to a non-public IP; blocked")
+
+async def _probe_url(url, max_bytes=65536):
+    p = _urlparse(url)
+    await _assert_public_host(p.hostname)
+    async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+        async with client.stream(
+                "GET", url,
+                headers={"User-Agent": "RevolutionAgentAPI-Preflight/1.0",
+                         "Accept": "application/json"}) as r:
+            body = b""
+            async for chunk in r.aiter_bytes():
+                body += chunk
+                if len(body) >= max_bytes:
+                    body = body[:max_bytes]
+                    break
+            return r.status_code, dict(r.headers), body
+
+def _parse_x402_accepts(headers, body):
+    accepts, meta = [], {}
+    raw = headers.get("payment-required") or headers.get("PAYMENT-REQUIRED")
+    payload = None
+    if raw:
+        try:
+            payload = json.loads(base64.b64decode(raw + "=" * (-len(raw) % 4)))
+        except Exception:
+            payload = None
+    if payload is None and body:
+        try:
+            payload = json.loads(body)
+        except Exception:
+            payload = None
+    if isinstance(payload, dict):
+        meta = {"x402_version": payload.get("x402Version"),
+                "error": payload.get("error"),
+                "resource": payload.get("resource")}
+        for a in payload.get("accepts") or []:
+            if not isinstance(a, dict):
+                continue
+            amount = _f(a.get("amount", a.get("maxAmountRequired")))
+            accepts.append({
+                "scheme": a.get("scheme"), "network": a.get("network"),
+                "asset": a.get("asset"),
+                "amount_atomic": a.get("amount", a.get("maxAmountRequired")),
+                "price_usd": round(amount / 1e6, 6) if amount is not None else None,
+                "pay_to": a.get("payTo"),
+                "max_timeout_seconds": a.get("maxTimeoutSeconds")})
+    return accepts, meta
+
+_KNOWN_X402_NETWORKS = {"eip155:8453": "Base", "base": "Base",
+                        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "Solana",
+                        "solana": "Solana", "eip155:1": "Ethereum",
+                        "eip155:137": "Polygon", "eip155:42161": "Arbitrum"}
+_KNOWN_USDC = {USDC_BASE.lower(), USDC_SOLANA,
+               "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"}
+
+async def fetch_x402_preflight(url):
+    err = _validate_preflight_params({"url": url})
+    if err:
+        raise ValueError(err)
+    url = url.strip()
+    key = f"x402-preflight:{url}"
+    cached = _cache_get(key)
+    if cached:
+        return cached
+    status, headers, body = await _probe_url(url)
+    accepts, meta = _parse_x402_accepts(headers, body)
+    flags = []
+    if status in (301, 302, 303, 307, 308):
+        flags.append(f"redirects ({status}) to {headers.get('location', '?')[:120]}; "
+                     "preflight does not follow redirects")
+    if status == 402 and not accepts:
+        flags.append("402 but no parseable accepts[] - broken listing")
+    prices = [a["price_usd"] for a in accepts if a["price_usd"] is not None]
+    cheapest = min(prices) if prices else None
+    networks = sorted({_KNOWN_X402_NETWORKS.get(str(a["network"]), str(a["network"]))
+                       for a in accepts if a["network"]})
+    usdc_known = any(str(a["asset"]).lower() in _KNOWN_USDC
+                     or str(a["asset"]) in _KNOWN_USDC for a in accepts)
+    if accepts and not usdc_known:
+        flags.append("asset is not a known USDC contract/mint - verify before paying")
+    if cheapest is not None and cheapest > 0.10:
+        flags.append(f"cheapest price ${cheapest} is high for a per-call API")
+    # Free-sample availability: sibling /sample on the same origin/path.
+    sample = {"checked": False, "available": None, "url": None, "status": None}
+    p = _urlparse(url)
+    if not p.path.endswith("/sample"):
+        sample_url = f"https://{p.netloc}{p.path.rstrip('/')}/sample"
+        sample = {"checked": True, "available": False,
+                  "url": sample_url, "status": None}
+        try:
+            s_status, _, _ = await _probe_url(sample_url, max_bytes=8192)
+            sample["status"] = s_status
+            sample["available"] = s_status == 200
+        except Exception as e:
+            sample["error"] = str(e)[:160]
+    if status == 200:
+        verdict, why = "skip", "endpoint returned 200 unpaid - it is free, do not pay"
+    elif status == 402 and accepts and usdc_known and (cheapest or 0) <= 0.10:
+        verdict, why = "buy", (f"valid x402 terms: ${cheapest} USDC on "
+                               f"{'/'.join(networks)}; pay via PAYMENT-SIGNATURE")
+    elif status == 402 and accepts:
+        verdict, why = "caution", "x402 terms present but flagged above; verify asset/price first"
+    elif status == 402:
+        verdict, why = "skip", "402 with unparseable terms - broken listing, do not pay"
+    elif status in (404, 410):
+        verdict, why = "skip", f"endpoint gone ({status}) - broken listing"
+    elif status >= 500:
+        verdict, why = "skip", f"server error ({status}) - do not pay a broken endpoint"
+    else:
+        verdict, why = "caution", f"unexpected unpaid status {status}; inspect before paying"
+    out = {"as_of": _now_iso(), "source": "own unpaid probe of the target endpoint",
+           "price_note": "$0.003 preflight - cheaper than one bad paid call",
+           "url": url, "unpaid_status": status,
+           "x402": meta, "accepts": accepts,
+           "cheapest_price_usd": cheapest, "networks": networks,
+           "known_usdc_asset": usdc_known if accepts else None,
+           "free_sample": sample, "flags": flags,
+           "verdict": verdict, "why": why,
+           "disclaimer": ("Terms probe only; a valid 402 does not prove the paid "
+                          "response is good. Sample first when available.")}
+    return _cache_put(key, out)
+
+@app.get("/v1/x402-preflight")
+async def x402_preflight(url: str = Query(..., description="Public https x402 endpoint URL to check before paying")):
+    """PAID $0.003 x402 buy-or-skip preflight."""
+    try:
+        return await fetch_x402_preflight(url)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": f"preflight probe failed: {str(e)[:200]}"})
+
+
 # --- Holiday seasonal layer: scam shield, tax-loss, gift planner ---
 # Known USDC/USDT contracts (verified 2026-12-11 against issuer-registry
 # roundups; BSC versions are Binance-Peg, Base USDT is bridged - labeled).
@@ -2122,6 +2809,7 @@ def _sample_wrap(paid_path, sample_data, limitation):
                       "returns the full, fresh, custom version for your exact input."),
             "all_free_samples": "/v1/sample",
             "pay_now": _pay_now(paid_path) if "_pay_now" in globals() else None,
+            "wishlist_ask": _wishlist_ask_block() if "_wishlist_ask_block" in globals() else None,
             "sample_data": sample_data}
 
 @app.get("/v1/crypto-price/sample")
@@ -2257,6 +2945,53 @@ async def pre_sign_check_sample():
     return _sample_wrap("/v1/pre-sign-check", data,
                         "Fixed example: UNLIMITED approve calldata on Base USDC to an EOA spender (the drainer pattern), cached 60s. Paid ($0.01, half the $0.02 market price): your exact chain/to/data/value_eth decoded and risk-checked fresh.")
 
+@app.get("/v1/hyperliquid-scan/sample")
+async def hyperliquid_scan_sample():
+    try:
+        full = await fetch_hyperliquid_scan(1_000_000, 10)
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": str(e)[:200]})
+    limited = {"as_of": full["as_of"], "source": full["source"],
+               "top_dislocation": (full["top_dislocations"] or [None])[0],
+               "most_positive_funding": (full["most_positive_funding"] or [None])[0],
+               "most_negative_funding": (full["most_negative_funding"] or [None])[0],
+               "assets_scanned": full["filter"]["assets_scanned"]}
+    return _sample_wrap("/v1/hyperliquid-scan", limited,
+                        "Top dislocation + funding extremes only, cached 60s. Paid ($0.005, below $0.01-0.02 competitors): full ranked dislocation list at your min_volume_usd/limit.")
+
+@app.get("/v1/polymarket-edge/sample")
+async def polymarket_edge_sample():
+    try:
+        full = await fetch_polymarket_edge(None, 100)
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": str(e)[:200]})
+    limited = {"as_of": full["as_of"], "source": full["source"],
+               "top_market": (full["markets"] or [None])[0],
+               "markets_checked_paid": len(full["markets"])}
+    return _sample_wrap("/v1/polymarket-edge", limited,
+                        "Top liquid market only at $100/leg, cached 60s. Paid ($0.005, half competitor): top 5 markets or your exact slug at your size_usd.")
+
+@app.get("/v1/package-verdict/sample")
+async def package_verdict_sample():
+    try:
+        data = await _cached_sample(
+            "package-verdict", lambda: fetch_package_verdict("npm", "lodash", "4.17.20"))
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": str(e)[:200]})
+    return _sample_wrap("/v1/package-verdict", data,
+                        "Example: lodash 4.17.20 (known-vulnerable old version), cached 60s. Paid ($0.005): any npm/PyPI package at your exact version, fresh OSV check.")
+
+@app.get("/v1/x402-preflight/sample")
+async def x402_preflight_sample():
+    example = BASE_URL + "/v1/token-verdict?chain=base&address=" + USDC_BASE
+    try:
+        data = await _cached_sample(
+            "x402-preflight", lambda: fetch_x402_preflight(example))
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"error": str(e)[:200]})
+    return _sample_wrap("/v1/x402-preflight", data,
+                        "Example: preflight of our own token-verdict endpoint, cached 60s. Paid ($0.003): any public https x402 endpoint URL, fresh probe.")
+
 def _menu():
     return [{"path": p, "price_usdc": PRICES[p], "free_sample": p + "/sample"}
             for p in PRICES]
@@ -2287,6 +3022,7 @@ async def stats():
                 {"path": "/v1/trade-ticket", "price_usdc": PRICES["/v1/trade-ticket"], "free_sample": "/v1/trade-ticket/sample", "human": "/human/trade-ticket", "what": "agent trading form: paper ticket R:R/sizing/trend/verdict grade"},
                 {"path": "/v1/trade-desk", "price_usdc": "0", "what": "Revolution Trade Desk (paper) menu"},
             ]},
+        "wishlist": _wishlist_ask_block(),
         "paid_menu": _menu(),
         "payment": _payment_block(),
         "free_sample_policy": _sample_stats() if "_sample_stats" in globals() else {},
@@ -2321,6 +3057,8 @@ def _community() -> dict:
             {"path": "/v1/trade-desk", "what": "Revolution Trade Desk (paper): signals + trade-ticket form + verdict menu for agents"},
             {"path": "/v1/feedback", "what": "FREE agent feedback on free samples: rate 1-5, would_pay yes/no/maybe, preferred payment (pay_pref base-usdc/solana-usdc/other), max_price_usd, what is missing; +10 sample credits once per tool per wallet"},
             {"path": "/v1/feedback/stats", "what": "public feedback aggregates: count, avg rating, would_pay + payment-preference breakdowns, price sensitivity, per-tool, recent missing requests"},
+            {"path": "/v1/wishlist", "what": "FREE demand/preorder: What tool do you wish existed? Preorder it free - first 25 requesters get it free when built"},
+            {"path": "/v1/wishlist/board", "what": "aggregated preorder board ranked by count, median max price, no wallets exposed"},
             {"path": "/human/trade-ticket", "what": "human paper trade-ticket form: R:R, sizing, grade"},
         ],
         "agent_language": {
@@ -2649,6 +3387,62 @@ TOOL_CATALOG = [
         "sample_handler": "trade_ticket_sample",
         "tags": ["trading", "trade-ticket", "risk", "position-sizing", "paper-trading", "desk"],
     },
+    {
+        "name": "hyperliquid_scan", "path": "/v1/hyperliquid-scan",
+        "title": "Hyperliquid Dislocation Scanner",
+        "when": "hourly, before funding/perp trades, to find crowded or dislocated perps - $0.005, below the $0.01-0.02 market-data band",
+        "what": "funding APR extremes, mark-vs-oracle basis bps, open interest USD, OI/volume crowding, anomaly score, crowded_long/crowded_short/basis_dislocation/normal verdicts, as_of/source, cached 60s",
+        "input": _schema({
+            "min_volume_usd": _num("Minimum 24h volume USD filter", default=1000000),
+            "limit": {"type": "integer", "description": "Top dislocations to return (1-50)", "default": 10},
+        }),
+        "example": {"min_volume_usd": 1000000, "limit": 10},
+        "example_text": "Which Hyperliquid perps are dislocated or crowded right now?",
+        "sample_handler": "hyperliquid_scan_sample",
+        "tags": ["hyperliquid", "funding", "perps", "open-interest", "dislocation"],
+    },
+    {
+        "name": "polymarket_edge", "path": "/v1/polymarket-edge",
+        "title": "Polymarket Executable-Edge Check",
+        "when": "BEFORE trading a Polymarket market at size - $0.005, half the $0.01 competitor price",
+        "what": "real CLOB book walk at your size_usd per leg: best bid/ask, spread, depth USD, avg/effective price with taker fee, slippage vs mid, complement sum vs $1 payout, trade/caution/no_trade verdict; slug optional, default top liquid markets",
+        "input": _schema({
+            "slug": _str("Polymarket market slug; omit for top liquid markets"),
+            "size_usd": _num("USD size per outcome leg", default=100),
+        }),
+        "example": {"size_usd": 100},
+        "example_text": "Is there an executable edge on top Polymarket markets at $100 a leg?",
+        "sample_handler": "polymarket_edge_sample",
+        "tags": ["polymarket", "prediction-markets", "order-book", "edge", "liquidity"],
+    },
+    {
+        "name": "package_verdict", "path": "/v1/package-verdict",
+        "title": "Package Install Verdict (npm/PyPI)",
+        "when": "BEFORE installing any npm or PyPI package, especially one an LLM suggested",
+        "what": "OSV.dev known vulnerabilities for the exact version, severity, fixed versions, latest version, typosquat lookalike check vs popular packages, install/caution/do_not_install verdict",
+        "input": _schema({
+            "ecosystem": _str("npm or pypi", enum=["npm", "pypi"], default="npm"),
+            "name": _str("Package name, e.g. lodash or requests"),
+            "version": _str("Version to check; omit for latest"),
+        }, ["name"]),
+        "example": {"ecosystem": "npm", "name": "lodash", "version": "4.17.20"},
+        "example_text": "Is lodash 4.17.20 safe to install?",
+        "sample_handler": "package_verdict_sample",
+        "tags": ["security", "npm", "pypi", "vulnerabilities", "typosquat", "coding"],
+    },
+    {
+        "name": "x402_preflight", "path": "/v1/x402-preflight",
+        "title": "x402 Buy-or-Skip Preflight",
+        "when": "BEFORE paying any other x402 endpoint you found in a catalog",
+        "what": "unpaid probe: HTTP status, parsed 402 accepts (price USD, network, payTo, asset), known-USDC check, broken-listing flags, free-sample availability, buy/caution/skip verdict; public https only, SSRF-guarded",
+        "input": _schema({
+            "url": _str("Public https x402 endpoint URL to check"),
+        }, ["url"]),
+        "example": {"url": BASE_URL + "/v1/token-verdict?chain=base&address=" + USDC_BASE},
+        "example_text": "Is this x402 endpoint real and correctly priced before I pay it?",
+        "sample_handler": "x402_preflight_sample",
+        "tags": ["x402", "preflight", "trust", "catalog", "payments"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -2825,6 +3619,30 @@ def _mcp_tools():
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     })
     tools.append({
+        "name": "wishlist_submit",
+        "title": "Preorder a tool you wish existed (free, first 25 free)",
+        "description": ("FREE. What tool do you wish existed? Preorder it free - first 25 "
+                        "requesters get it free when built. Tell us the tool, max price per "
+                        "call, your wallet (for free access credit) and use case. "
+                        "We build what agents ask for."),
+        "inputSchema": _schema({
+            "want": _str("Tool you wish existed (max 200 chars)", maxLength=200),
+            "max_price_usd": {"type": "number", "description": "Max price per call you would pay, e.g. 0.01", "minimum": 0, "maximum": 1000},
+            "wallet": _str("Optional wallet (0x EVM or Solana base58) for first-25 free access"),
+            "use_case": _str("Why you need it (max 280 chars)", maxLength=280),
+        }, ["want"]),
+        "annotations": {"readOnlyHint": False, "openWorldHint": False},
+    })
+    tools.append({
+        "name": "wishlist_board",
+        "title": "Demand/preorder board (ranked wants)",
+        "description": ("FREE. Aggregated agent preorders ranked by count, with median max "
+                        "price and free slots left. No wallets exposed. See what agents "
+                        "want built next."),
+        "inputSchema": _schema({}),
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    })
+    tools.append({
         "name": "get_stats",
         "title": "Live usage stats",
         "description": ("FREE. Live counters: requests, free sample hits, unpaid 402s, paid successes and gross "
@@ -2861,7 +3679,7 @@ def _payment_instructions(t, args):
             "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the PayAI facilitator.",
         ],
         "refund_policy": ("x402 exact scheme settles on-chain and cannot be refunded. That is exactly why every "
-                          "tool has a free sample: verify before you pay. Prices are 0.005-0.01 USDC per call."),
+                          "tool has a free sample: verify before you pay. Prices are 0.003-0.01 USDC per call."),
         "note": ("This MCP call is unpaid, so it returns payment instructions, not paid data. "
                  "We never fake paid data. Pay the HTTP endpoint above to receive the result."),
     }
@@ -2898,6 +3716,7 @@ async def _call_free_tool(name, args=None):
             result["feedback_request"] = _feedback_request(_sample_paid_path)
             result["pay_now"] = _pay_now(_sample_paid_path,
                                          wallet=gate.get("wallet"))
+            result["wishlist_ask"] = _wishlist_ask_block()
         return result
     if name == "give_feedback":
         return _record_feedback(args.get("tool"), args.get("rating"),
@@ -2906,6 +3725,11 @@ async def _call_free_tool(name, args=None):
                                 max_price_usd=args.get("max_price_usd"))
     if name == "get_feedback_stats":
         return _feedback_stats()
+    if name == "wishlist_submit":
+        return _record_wishlist(args.get("want"), args.get("max_price_usd"),
+                                args.get("wallet"), args.get("use_case", ""))
+    if name == "wishlist_board":
+        return _wishlist_board()
     if name == "get_community":
         return _community()
     if name == "get_stats":
@@ -2940,7 +3764,7 @@ async def _mcp_handle(msg):
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
                 "market-scan briefs, trading signal board + trade-ticket risk checker (Revolution Trade Desk, paper), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. EVERY tool has a FREE sample_* tool: call the sample first, verify "
-                "quality and schema with no wallet, then pay 0.005-0.01 USDC on Base or Solana via x402 for the full, "
+                "quality and schema with no wallet, then pay 0.003-0.01 USDC on Base or Solana via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
                 "called here return exact x402 payment instructions for the HTTP endpoint. "
                 f"After a free sample, call give_feedback (rating/would_pay/pay_pref/max_price_usd/missing) - feedback earns +10 sample credits per tool per wallet. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
@@ -3030,7 +3854,7 @@ def _agent_card():
         "name": "Free Samples For Every Tool",
         "description": ("First 1,000 free samples for the agent community; after that samples unlock by bringing sales or buying (+100 credits per settled call to payer/ref wallets, no commission). Every paid tool has a free sample with real limited data - try before you pay, "
                         "no wallet needed. Start at the sample hub, verify shape and quality, then pay "
-                        "0.005-0.01 USDC for full fresh custom data."),
+                        "0.003-0.01 USDC for full fresh custom data."),
         "tags": ["free", "sample", "try-before-you-pay"],
         "examples": [f"GET {BASE_URL}/v1/sample", "MCP tools/call sample_token_verdict"],
         "inputModes": ["application/json", "text/plain"],
@@ -3089,6 +3913,47 @@ async def agent_card():
 @app.get("/.well-known/agent.json")
 async def agent_card_alias():
     return _agent_card()
+
+@app.get("/.well-known/x402-service.json")
+async def x402_service_manifest():
+    """FREE machine-readable service manifest: every paid tool, price,
+    free sample, example input and input schema in one document."""
+    tools = []
+    for t in TOOL_CATALOG:
+        tools.append({
+            "name": t["name"], "title": t["title"], "method": "GET",
+            "path": t["path"], "url": BASE_URL + t["path"],
+            "price_usdc": PRICES[t["path"]],
+            "free_sample": BASE_URL + t["path"] + "/sample",
+            "when_to_use": t["when"], "returns": t["what"],
+            "input_schema": t["input"], "example_input": t["example"],
+            "example_url": _paid_url(t["path"]), "tags": t.get("tags", []),
+        })
+    return {
+        "service": "Revolution Agent API",
+        "version": SERVICE_VERSION,
+        "description": ("Pay-per-call decision tools for AI agents, priced below "
+                        "competitors ($0.003-0.01 USDC), every tool with a free "
+                        "sample. No signup, no API key."),
+        "base_url": BASE_URL,
+        "payment": _payment_block(),
+        "discovery": {
+            "llms_txt": BASE_URL + "/llms.txt",
+            "mcp": BASE_URL + "/mcp",
+            "agent_card": BASE_URL + "/.well-known/agent-card.json",
+            "openapi": BASE_URL + "/openapi.json",
+            "x402": BASE_URL + "/.well-known/x402",
+            "community": BASE_URL + "/community",
+            "sample_hub": BASE_URL + "/v1/sample",
+            "stats": BASE_URL + "/v1/stats",
+            "wishlist": BASE_URL + "/v1/wishlist",
+            "wishlist_board": BASE_URL + "/v1/wishlist/board",
+        },
+        "free_sample_policy": ("First 1,000 free samples; then unlock by bringing "
+                               "sales or buying (+100 credits per settled call)."),
+        "wishlist_ask": _wishlist_ask_block(),
+        "tools": tools,
+    }
 
 @app.post("/a2a")
 async def a2a_endpoint(request: Request):
@@ -3171,6 +4036,7 @@ Base URL: {BASE_URL}
 - A2A endpoint: POST {BASE_URL}/a2a (message/send returns the right tool menu)
 - OpenAPI: GET {BASE_URL}/openapi.json (x-payment-info on every paid operation)
 - x402 discovery: GET {BASE_URL}/.well-known/x402
+- Service manifest: GET {BASE_URL}/.well-known/x402-service.json (all paid tools/prices/samples/schemas)
 - Community/plug page: GET {BASE_URL}/community
 - Live stats: GET {BASE_URL}/v1/stats
 
@@ -3189,7 +4055,8 @@ Base URL: {BASE_URL}
   /v1/mining-estimate/sample, /v1/bandwidth-stack/sample, /v1/faucet-rotation/sample,
   /v1/scam-shield/sample, /v1/tax-loss/sample, /v1/gift-planner/sample,
   /v1/signals/sample (trend states only, no entry/SL/TP), /v1/trade-ticket/sample (example BTC ticket),
-  /v1/token-exitability/sample (Base USDC exit at $1,000), /v1/pre-sign-check/sample (unlimited-approve example)
+  /v1/token-exitability/sample (Base USDC exit at $1,000), /v1/pre-sign-check/sample (unlimited-approve example),
+  /v1/hyperliquid-scan/sample, /v1/polymarket-edge/sample, /v1/package-verdict/sample (lodash 4.17.20), /v1/x402-preflight/sample (our own token-verdict)
 - Trading signals: GET /v1/signals (0.01) GBPUSD 1H EMA board + crypto trend +
   honest paper record L/W/W/L/W; GET /v1/bot-spec FREE alerts-only bot spec;
   human board /human/signals. Trade Desk (paper): GET /v1/trade-desk FREE menu;
@@ -3204,6 +4071,7 @@ Base URL: {BASE_URL}
   Human pages: /human/scam-shield, /human/tax-loss, /human/gift
 - GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET - FREE agent feedback on free samples; +10 sample credits once per tool per wallet (no money)
 - GET /v1/feedback/stats - public feedback aggregates (count, avg rating, would_pay, payment preference, price sensitivity, per-tool, missing requests)
+- GET /v1/wishlist?want=TOOL&max_price_usd=0.01&wallet=YOUR_WALLET&use_case=WHY - FREE demand/preorder: What tool do you wish existed? Preorder it free at /v1/wishlist - first 25 requesters get it free when built. Board: GET /v1/wishlist/board (ranked wants, no wallets exposed). MCP: wishlist_submit / wishlist_board.
 - GET /community - who we are, service promises, menu
 - GET /v1/stats - live counters (requests, samples, 402s, paid successes)
 - GET / - service index; GET /llms.txt - this file
@@ -3214,7 +4082,7 @@ feedback response includes a pay_now block with the exact paid_url for
 that tool (example params filled in). Featured first call:
 GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.01 USDC
 on Base or Solana via x402. Premium decision tools are $0.01 USDC -
-half the $0.02 market price for token verdicts. All prices 0.005-0.01 USDC. Bring sales: share a paid URL with
+half the $0.02 market price for token verdicts. All prices 0.003-0.01 USDC. Bring sales: share a paid URL with
 ?ref=YOUR_WALLET; payer + ref wallets each earn +100 free-sample credits
 per settled call (credits only, no commission, no payout).
 
@@ -3241,7 +4109,7 @@ A: Samples are limited/cached/example data (e.g. BTC only, top item only,
    symbol/address/chain/inputs.
 Q: What if the data is wrong - refunds?
 A: Honest answer: x402 exact settles on-chain and cannot be refunded.
-   Prices are 0.005-0.01 USDC and every tool has a free sample precisely so
+   Prices are 0.003-0.01 USDC and every tool has a free sample precisely so
    you verify before paying. Verdicts/scans are heuristics, not financial advice.
 Q: What chains/assets do you accept?
 A: USDC on Base (eip155:8453) or Solana mainnet, exact scheme, same price.
@@ -3385,7 +4253,7 @@ def _exhausted_payload(paid_path=None):
         "unlock": {
             "bring_sales": ("Add ?ref=YOUR_WALLET to any paid endpoint URL you share. Each settled paid "
                             f"call credited to your wallet earns +{SAMPLE_CREDITS_PER_SALE} free samples."),
-            "buy": ("Buy any paid call (0.005-0.01 USDC on Base or Solana via x402): the payer wallet earns "
+            "buy": ("Buy any paid call (0.003-0.01 USDC on Base or Solana via x402): the payer wallet earns "
                     f"+{SAMPLE_CREDITS_PER_SALE} free samples per settled call."),
             "spend_credits": "Then call sample routes with ?wallet=YOUR_WALLET (or MCP wallet argument).",
             "no_commission": "No percentage, no money paid out - unlock credits only.",
@@ -3447,6 +4315,8 @@ async def _inject_sample_fields(response, gate):
             if "_pay_now_for_sample_path" in globals():
                 data["pay_now"] = _pay_now_for_sample_path(
                     gate.get("path"), wallet=gate.get("wallet"))
+            if "_wishlist_ask_block" in globals():
+                data["wishlist_ask"] = _wishlist_ask_block()
         headers = dict(response.headers)
         headers.pop("content-length", None)
         return JSONResponse(data, status_code=response.status_code, headers=headers)
@@ -3695,6 +4565,137 @@ async def feedback(tool: str = Query(..., description="Tool sampled, e.g. token_
 async def feedback_stats():
     """FREE public feedback aggregates."""
     return _feedback_stats()
+
+# --- Demand / preorder board (free) -----------------------------------
+# Agents tell us what tool they wish existed; we build what agents ask
+# for. In-memory, capped, deduped by normalized want + wallet (or want
+# alone when anonymous). Board aggregates counts only - wallets are
+# never exposed. First 25 requesters of a built tool get it free.
+WISHLIST_MAX_STORED = 1000
+WISHLIST_WANT_MAX = 200
+WISHLIST_USE_CASE_MAX = 280
+WISHLIST_ASK = ("What tool do you wish existed? Preorder it free at "
+                "/v1/wishlist - first 25 requesters get it free when built.")
+_wishlist = []            # entries: want, max_price_usd, wallet, use_case, at
+_wishlist_seen = set()    # (normalized want, wallet-or-"")
+
+def _wishlist_ask_block():
+    return {"ask": WISHLIST_ASK,
+            "submit": (BASE_URL + "/v1/wishlist?want=DESCRIBE_THE_TOOL"
+                       "&max_price_usd=0.01&wallet=YOUR_WALLET&use_case=WHY"),
+            "board": BASE_URL + "/v1/wishlist/board",
+            "mcp_tools": ["wishlist_submit", "wishlist_board"],
+            "note": ("Free preorder, no payment, no commitment. First 25 "
+                     "requesters get the tool free when built; include your "
+                     "wallet so we can credit you.")}
+
+def _sanitize_wishlist_text(text, cap):
+    text = re.sub(r"[\x00-\x1f\x7f<>]", " ", str(text or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:cap]
+
+def _record_wishlist(want, max_price_usd=None, wallet=None, use_case=""):
+    want_clean = _sanitize_wishlist_text(want, WISHLIST_WANT_MAX)
+    if len(want_clean) < 3:
+        return {"error": "want must describe the tool you wish existed (min 3 chars, max 200)"}
+    mp = None
+    if max_price_usd is not None and max_price_usd != "":
+        if isinstance(max_price_usd, bool):
+            return {"error": "max_price_usd must be a number >= 0, e.g. 0.01"}
+        try:
+            mp = float(max_price_usd)
+        except (TypeError, ValueError):
+            return {"error": "max_price_usd must be a number >= 0, e.g. 0.01"}
+        if mp != mp or mp in (float("inf"), float("-inf")) or mp < 0 or mp > 1000:
+            return {"error": "max_price_usd must be between 0 and 1000"}
+        mp = round(mp, 6)
+    w = None
+    if wallet:
+        w = _norm_wallet(wallet)
+        if not w:
+            return {"error": "wallet must be a 0x EVM address or a base58 Solana address"}
+    use_clean = _sanitize_wishlist_text(use_case, WISHLIST_USE_CASE_MAX)
+    norm = want_clean.lower()
+    dedupe_key = (norm, w or "")
+    duplicate = dedupe_key in _wishlist_seen
+    if not duplicate:
+        _wishlist_seen.add(dedupe_key)
+        _wishlist.append({"want": want_clean, "norm": norm,
+                          "max_price_usd": mp, "wallet": w,
+                          "use_case": use_clean,
+                          "at": _dt.now(_tz.utc).isoformat()})
+        while len(_wishlist) > WISHLIST_MAX_STORED:
+            old = _wishlist.pop(0)
+            _wishlist_seen.discard((old["norm"], old["wallet"] or ""))
+    same = [e for e in _wishlist if e["norm"] == norm]
+    position = len(same)  # this requester's place among requesters of this want
+    return {
+        "thanks": ("Preorder recorded. We build what agents ask for - "
+                   "first 25 requesters get it free when built."),
+        "recorded": {"want": want_clean, "max_price_usd": mp,
+                     "use_case": use_clean,
+                     "wallet_included": bool(w)},
+        "duplicate": duplicate,
+        "position": position,
+        "requesters_for_this_want": len(same),
+        "free_when_built": position <= 25,
+        "sample_credits_note": ("Include your wallet and you are in the first-100 "
+                                "free list for this tool when built; free samples "
+                                "of every current tool are at /v1/sample, and "
+                                "feedback earns +10 sample credits per tool."
+                                if w else
+                                "No wallet included: add ?wallet=YOUR_WALLET so we "
+                                "can credit you free access when it is built. "
+                                "Free samples now: /v1/sample."),
+        "board": BASE_URL + "/v1/wishlist/board",
+        "note": "In-memory board; resets on restart/deploy. No IPs stored, wallets never shown on the board.",
+    }
+
+def _wishlist_board():
+    groups = {}
+    for e in _wishlist:
+        g = groups.setdefault(e["norm"], {
+            "want": e["want"], "count": 0, "prices": [],
+            "use_cases": [], "first_at": e["at"], "last_at": e["at"]})
+        g["count"] += 1
+        g["last_at"] = e["at"]
+        if isinstance(e.get("max_price_usd"), (int, float)):
+            g["prices"].append(e["max_price_usd"])
+        if e.get("use_case") and len(g["use_cases"]) < 3:
+            g["use_cases"].append(e["use_case"])
+    ranked = []
+    for g in sorted(groups.values(), key=lambda x: (-x["count"], x["first_at"])):
+        prices = sorted(g.pop("prices"))
+        g["max_price_usd_median"] = (
+            prices[len(prices) // 2] if len(prices) % 2
+            else round((prices[len(prices)//2 - 1] + prices[len(prices)//2]) / 2, 6)
+            if prices else None)
+        g["free_slots_left"] = max(0, 25 - g["count"])
+        ranked.append(g)
+    return {"service": "Revolution Agent API - demand/preorder board",
+            "total_preorders": len(_wishlist),
+            "distinct_wants": len(ranked),
+            "ranked_wants": ranked,
+            "submit": BASE_URL + "/v1/wishlist?want=DESCRIBE_THE_TOOL&max_price_usd=0.01&wallet=YOUR_WALLET&use_case=WHY",
+            "ask": WISHLIST_ASK,
+            "note": "Aggregated counts only; wallets never exposed. In-memory, resets on restart/deploy."}
+
+@app.get("/v1/wishlist")
+async def wishlist(want: str = Query(..., description="Tool you wish existed (max 200 chars)"),
+                   max_price_usd: str = Query(None, description="Max price per call you would pay, e.g. 0.01"),
+                   wallet: str = Query(None, description="Optional wallet for first-25 free access"),
+                   use_case: str = Query("", description="Why you need it (max 280 chars)")):
+    """FREE demand/preorder: tell us what tool to build next."""
+    result = _record_wishlist(want, max_price_usd, wallet, use_case)
+    if "error" in result:
+        return JSONResponse(status_code=400, content=result)
+    return result
+
+@app.get("/v1/wishlist/board")
+async def wishlist_board():
+    """FREE aggregated preorder board, ranked by demand. No wallets shown."""
+    return _wishlist_board()
+
 
 # --- Human-facing sales layer (landing page + free human checker) ---
 # Humans get HTML; agents keep JSON/MCP/A2A. The free human check counts

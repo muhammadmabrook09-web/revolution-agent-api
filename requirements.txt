@@ -1,4 +1,4 @@
 fastapi
 uvicorn
 httpx
-x402[evm,svm,fastapi]
+x402[evm,svm,fastapi,extensions]
