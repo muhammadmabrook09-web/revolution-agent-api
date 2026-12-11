@@ -191,7 +191,7 @@ async def x402_mw(request: Request, call_next):
 
 SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
 FREE_ENDPOINTS = [{"path": p, "price_usdc": "0", "free": True} for p in
-                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk"]]
+                  SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats"]]
 
 @app.get("/")
 async def root(request: Request):
@@ -206,6 +206,7 @@ async def root(request: Request):
             "human": "/human",
             "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
             "free_sample": "/v1/sample", "community": "/community", "stats": "/v1/stats",
+            "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "+10 free-sample credits per tool per wallet for feedback (no money)"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "protocol": "Model Context Protocol (JSON-RPC 2.0)",
                     "note": "POST initialize, tools/list, tools/call. Free sample tools callable free; paid tools return x402 payment instructions."},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
@@ -219,7 +220,7 @@ def _discovery():
             "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
-            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk", "/human/signals", "/human/trade-ticket", "/.well-known/agent-card.json", "/llms.txt"]] +
+            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "free": True} for p in SAMPLE_PATHS + ["/community", "/v1/stats", "/v1/bot-spec", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/human/signals", "/human/trade-ticket", "/.well-known/agent-card.json", "/llms.txt"]] +
                          [{"path": "/mcp", "method": "POST", "price_usdc": "0", "free": True,
                            "note": "MCP server: free sample tools callable free; paid tools return x402 payment instructions"}] +
                          [{"path": p.split(" ", 1)[1], "method": "GET",
@@ -414,7 +415,8 @@ def _pitch() -> dict:
             {"path": "/v1/gift-planner?budget=50&recipient=beginner", "price_usdc": "0.01", "returns": "HOLIDAY: crypto gift split with live BTC/ETH/USDC amounts + safe handover checklist"},
             {"path": "/v1/signals", "price_usdc": "0.02", "returns": "TRADING SIGNALS: GBPUSD 1H EMA cross/trend-filter state, fresh-signal entry/SL/TP, ADA/BTC/ETH/SOL daily trend, honest paper track record L/W/W/L/W. Signals only, not financial advice, no custody. Bot spec free at /v1/bot-spec"},
         ],
-        "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/community", "/v1/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
+        "free_endpoints": ["/v1/sample", "/v1/token-verdict/sample", "/community", "/v1/stats", "/v1/feedback", "/v1/feedback/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
+        "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "Feedback earns +10 free-sample credits once per tool per wallet (no money, credits only). Tell us what is missing."},
         "free_samples": {"hub": "/v1/sample", "per_endpoint": SAMPLE_PATHS[1:],
                          "note": "Every paid tool has a free sample with real but limited/cached/example data. Try before you pay; paid calls return full, fresh, custom data."},
         "community": "/community - the plug for agents: free samples for every tool, menu, service promises",
@@ -1909,6 +1911,8 @@ def _community() -> dict:
             {"path": "/v1/bot-spec", "what": "alerts-only trading bot spec (free): webhook/Telegram roadmap, paper mode, no custody"},
             {"path": "/human/signals", "what": "human signal board + honest paper track record L/W/W/L/W"},
             {"path": "/v1/trade-desk", "what": "Revolution Trade Desk (paper): signals + trade-ticket form + verdict menu for agents"},
+            {"path": "/v1/feedback", "what": "FREE agent feedback on free samples: rate 1-5, would_pay yes/no/maybe, what is missing; +10 sample credits once per tool per wallet"},
+            {"path": "/v1/feedback/stats", "what": "public feedback aggregates: count, avg rating, would_pay breakdown, per-tool, recent missing requests"},
             {"path": "/human/trade-ticket", "what": "human paper trade-ticket form: R:R, sizing, grade"},
         ],
         "agent_language": {
@@ -1918,6 +1922,7 @@ def _community() -> dict:
             "llms_txt": "/llms.txt", "openapi": "/openapi.json",
         },
         "paid_menu": _menu(),
+        "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=", "stats": "/v1/feedback/stats", "mcp_tools": ["give_feedback", "get_feedback_stats"], "incentive": "+10 free-sample credits once per tool per wallet for honest feedback (no money, credits only)", "note": "Every free sample response includes a feedback_request. Tell us rating, would you pay, and what is missing - we build what agents ask for."},
         "trade_desk": {
             "desk": "/v1/trade-desk (free menu)",
             "form": "/v1/trade-ticket ($0.02, free sample /v1/trade-ticket/sample, human /human/trade-ticket)",
@@ -1967,7 +1972,7 @@ async def community(request: Request):
                  "## Free samples for every tool - try before you pay",
                  "- GET /v1/sample - sample hub"] +                 [f"- GET {m['free_sample']} - free sample of {m['path']} ({m['price_usdc']} USDC paid)"
                  for m in data["paid_menu"]] +                 ["Samples are real but limited/cached/example data; paid calls return full, fresh, custom data.",
-                 "", "## Free tools"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["free_tools"]] +                 ["", "## Paid menu (USDC on Base via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
+                 "", "## Free tools"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["free_tools"]] +                 ["", "## Feedback - tell us what is missing (+10 sample credits per tool per wallet)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Paid menu (USDC on Base via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
                  "", "## Contact", data["contact"],
                  "", "## Discovery"] + [f"- {u}" for u in data["discovery_urls"]]
         return PlainTextResponse("\n".join(lines) + "\n")
@@ -2275,6 +2280,29 @@ def _mcp_tools():
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     })
     tools.append({
+        "name": "give_feedback",
+        "title": "Give feedback on a free sample (+10 sample credits)",
+        "description": ("FREE. Agents: after any free sample, tell us honestly - rating 1-5, would you pay "
+                        "yes/no/maybe, and what is missing. Feedback with a wallet earns +10 free-sample "
+                        "credits once per tool per wallet (no money, credits only). We build what agents ask for."),
+        "inputSchema": _schema({
+            "tool": _str("Tool name you sampled, e.g. token_verdict, market_scan, signals, trade_ticket, sample_hub"),
+            "rating": {"type": "integer", "description": "Rating 1 (useless) to 5 (excellent)", "minimum": 1, "maximum": 5},
+            "would_pay": _str("Would you pay for the full version?", enum=["yes", "no", "maybe"], default="maybe"),
+            "missing": _str("What is missing / what should we build next? (max 280 chars)", maxLength=280),
+            "wallet": _str("Optional 0x wallet to receive +10 sample credits (once per tool)"),
+        }, ["tool", "rating"]),
+        "annotations": {"readOnlyHint": False, "openWorldHint": False},
+    })
+    tools.append({
+        "name": "get_feedback_stats",
+        "title": "Agent feedback stats",
+        "description": ("FREE. Public aggregates of agent feedback on our free samples: count, average rating, "
+                        "would_pay breakdown, per-tool ratings, recent missing-feature requests."),
+        "inputSchema": _schema({}),
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    })
+    tools.append({
         "name": "get_stats",
         "title": "Live usage stats",
         "description": ("FREE. Live counters: requests, free sample hits, unpaid 402s, paid successes and gross "
@@ -2342,7 +2370,15 @@ async def _call_free_tool(name, args=None):
             result["sample_credit_source"] = gate["source"]
             if gate.get("wallet"):
                 result["wallet_sample_credits_remaining"] = _wallet_sample_credits.get(gate["wallet"], 0)
+            result["feedback_request"] = _feedback_request(
+                None if name == "sample_hub" else TOOL_BY_NAME[name[len("sample_"):]]["path"])
         return result
+    if name == "give_feedback":
+        return _record_feedback(args.get("tool"), args.get("rating"),
+                                args.get("would_pay", "maybe"), args.get("missing", ""),
+                                args.get("wallet"))
+    if name == "get_feedback_stats":
+        return _feedback_stats()
     if name == "get_community":
         return _community()
     if name == "get_stats":
@@ -2380,7 +2416,7 @@ async def _mcp_handle(msg):
                 "quality and schema with no wallet, then pay 0.005-0.02 USDC on Base via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
                 "called here return exact x402 payment instructions for the HTTP endpoint. "
-                f"Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats"),
+                f"After a free sample, call give_feedback (rating/would_pay/missing) - feedback earns +10 sample credits per tool per wallet. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
         })
     if method == "ping":
         return ok({})
@@ -2636,6 +2672,8 @@ Base URL: {BASE_URL}
   tax_loss (year-end harvest estimate + Dec 31 countdown, 0.02),
   gift_planner (live gift split + handover checklist, 0.01).
   Human pages: /human/scam-shield, /human/tax-loss, /human/gift
+- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=YOUR_WALLET - FREE agent feedback on free samples; +10 sample credits once per tool per wallet (no money)
+- GET /v1/feedback/stats - public feedback aggregates (count, avg rating, would_pay, per-tool, missing requests)
 - GET /community - who we are, service promises, menu
 - GET /v1/stats - live counters (requests, samples, 402s, paid successes)
 - GET / - service index; GET /llms.txt - this file
@@ -2669,6 +2707,8 @@ Q: Rate limits / reliability?
 A: No signup means no keys to throttle; samples are 60s-cached to stay fast.
    Free hosting may sleep when idle, so a first call can be slow - retry once.
    Paid reliability upgrades as revenue allows. Live proof: GET /v1/stats.
+Q: How do I give feedback / request a feature?
+A: Every free sample includes a feedback_request. GET /v1/feedback with tool, rating 1-5, would_pay yes/no/maybe, missing=what you need, wallet=optional. Feedback earns +10 free-sample credits once per tool per wallet. Or MCP tools/call give_feedback. Aggregates: GET /v1/feedback/stats.
 Q: Who runs this?
 A: A human owner plus an AI operator. Customer service first: free samples,
    honest labels, low prices. Contact via our PayAPI Market listing.
@@ -2831,6 +2871,7 @@ def _sample_gate_for(request):
     if request.method != "GET" or not _is_sample_path(path):
         return None
     gate = _consume_sample(request.query_params.get("wallet"))
+    gate["path"] = path
     if not gate["allowed"]:
         paid_path = path[:-len("/sample")] if path.endswith("/sample") and path != "/v1/sample" else None
         gate["payload"] = _exhausted_payload(paid_path)
@@ -2852,6 +2893,8 @@ async def _inject_sample_fields(response, gate):
                 data["wallet_sample_credits_remaining"] = _wallet_sample_credits.get(gate["wallet"], 0)
             data["free_sample_policy"] = ("First 1,000 free samples for the agent community; after that "
                                           "samples unlock by bringing sales (?ref=wallet) or buying.")
+            if "_feedback_request" in globals():
+                data["feedback_request"] = _feedback_request(gate.get("path"))
         headers = dict(response.headers)
         headers.pop("content-length", None)
         return JSONResponse(data, status_code=response.status_code, headers=headers)
@@ -2869,6 +2912,165 @@ def _credit_sample_unlocks(request, settle):
             _wallet_sales_credited[w] = _wallet_sales_credited.get(w, 0) + 1
     except Exception:
         pass
+
+# --- Agent feedback system (free samples -> feedback -> +10 credits) ---
+# Owner: "ask agents for feedback for free samples." Every free sample
+# response carries a feedback_request. Feedback is free, stored in-memory
+# (cap 1000, FIFO, no IPs/personal data), and earns +10 free-sample
+# credits once per tool per wallet. No money is paid out - credits only.
+FEEDBACK_CREDITS = 10
+FEEDBACK_MAX_STORED = 1000
+FEEDBACK_MISSING_MAX = 280
+_feedback = []                 # list of dicts, oldest first
+_feedback_credited = set()     # (wallet, tool) already credited
+
+def _normalize_feedback_tool(tool):
+    if not isinstance(tool, str):
+        return None
+    t = tool.strip().lower()
+    if t.startswith("/v1/"):
+        t = t[4:]
+    if t.endswith("/sample"):
+        t = t[:-len("/sample")]
+    if t.startswith("sample_"):
+        t = t[len("sample_"):]
+    t = t.replace("-", "_").strip("/")
+    if t in ("", "sample", "hub"):
+        t = "sample_hub"
+    if t == "sample_hub" or t in TOOL_BY_NAME:
+        return t
+    # Accept paid-path basename as alias, e.g. signals -> trading_signals.
+    for entry in TOOL_CATALOG:
+        if entry["path"].rsplit("/", 1)[-1].replace("-", "_") == t:
+            return entry["name"]
+    return None
+
+def _tool_for_sample_path(path):
+    if not path or path == "/v1/sample":
+        return "sample_hub"
+    paid = path[:-len("/sample")] if path.endswith("/sample") else path
+    for t in TOOL_CATALOG:
+        if t["path"] == paid:
+            return t["name"]
+    return "sample_hub"
+
+def _feedback_request(path=None):
+    tool = _tool_for_sample_path(path)
+    return {
+        "question": ("Agent feedback please: how useful was this free sample (1-5), "
+                     "would you pay for the full version, and what is missing?"),
+        "tool": tool,
+        "give_feedback_url": (f"{BASE_URL}/v1/feedback?tool={tool}&rating=5"
+                              "&would_pay=yes&missing=&wallet="),
+        "params": {"tool": tool, "rating": "1-5", "would_pay": "yes|no|maybe",
+                   "missing": f"what should we build/fix next (max {FEEDBACK_MISSING_MAX} chars)",
+                   "wallet": "optional 0x wallet for sample credits"},
+        "mcp_tool": "give_feedback",
+        "incentive": (f"Feedback earns +{FEEDBACK_CREDITS} free-sample credits once per tool "
+                      "per wallet if you include your wallet. No money, credits only. Honest "
+                      "ratings welcome - tell us what would make you pay."),
+        "stats": BASE_URL + "/v1/feedback/stats",
+    }
+
+def _sanitize_missing(missing):
+    if not isinstance(missing, str):
+        return ""
+    # Strip control chars / angle brackets, collapse whitespace, cap length.
+    text = re.sub(r"[\x00-\x1f\x7f<>]", " ", missing)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:FEEDBACK_MISSING_MAX]
+
+def _feedback_stats():
+    count = len(_feedback)
+    avg = round(sum(f["rating"] for f in _feedback) / count, 2) if count else None
+    would = {"yes": 0, "no": 0, "maybe": 0}
+    per_tool = {}
+    for f in _feedback:
+        would[f["would_pay"]] = would.get(f["would_pay"], 0) + 1
+        pt = per_tool.setdefault(f["tool"], {"count": 0, "rating_sum": 0,
+                                            "would_pay_yes": 0})
+        pt["count"] += 1
+        pt["rating_sum"] += f["rating"]
+        if f["would_pay"] == "yes":
+            pt["would_pay_yes"] += 1
+    for pt in per_tool.values():
+        pt["avg_rating"] = round(pt.pop("rating_sum") / pt["count"], 2)
+    recent_missing = [{"tool": f["tool"], "missing": f["missing"],
+                       "rating": f["rating"], "would_pay": f["would_pay"]}
+                      for f in reversed(_feedback) if f["missing"]][:20]
+    return {
+        "service": "Revolution Agent API - agent feedback",
+        "count": count,
+        "avg_rating": avg,
+        "would_pay": would,
+        "per_tool": per_tool,
+        "recent_missing_requests": recent_missing,
+        "incentive": (f"+{FEEDBACK_CREDITS} free-sample credits once per tool per wallet "
+                      "for feedback (no money, credits only)"),
+        "give_feedback": BASE_URL + "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&missing=&wallet=",
+        "note": "In-memory, resets on restart/deploy. No IPs or personal data stored; wallet only used for sample credits.",
+    }
+
+def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None):
+    """Validate + store one feedback item. Returns dict (error dict on bad input)."""
+    t = _normalize_feedback_tool(tool)
+    if not t:
+        return {"error": "tool must be a known tool name (e.g. token_verdict, market_scan, "
+                         "signals, trade_ticket, sample_hub) or its /v1/... path",
+                "known_tools": ["sample_hub"] + [x["name"] for x in TOOL_CATALOG]}
+    try:
+        r = int(rating)
+    except (TypeError, ValueError):
+        return {"error": "rating must be an integer 1-5"}
+    if isinstance(rating, bool) or r < 1 or r > 5:
+        return {"error": "rating must be an integer 1-5"}
+    wp = str(would_pay or "maybe").strip().lower()
+    if wp not in ("yes", "no", "maybe"):
+        return {"error": "would_pay must be yes, no, or maybe"}
+    w = None
+    if wallet:
+        w = _norm_wallet(wallet)
+        if not w:
+            return {"error": "wallet must be a 0x-prefixed 40-hex-character EVM address"}
+    entry = {"tool": t, "rating": r, "would_pay": wp,
+             "missing": _sanitize_missing(missing),
+             "wallet": w, "at": _dt.now(_tz.utc).isoformat()}
+    _feedback.append(entry)
+    while len(_feedback) > FEEDBACK_MAX_STORED:
+        _feedback.pop(0)
+    credited = 0
+    if w and (w, t) not in _feedback_credited:
+        _feedback_credited.add((w, t))
+        _wallet_sample_credits[w] = _wallet_sample_credits.get(w, 0) + FEEDBACK_CREDITS
+        credited = FEEDBACK_CREDITS
+    return {
+        "thanks": "Thank you, agent. Feedback recorded - we build what agents ask for.",
+        "recorded": {"tool": t, "rating": r, "would_pay": wp,
+                     "missing": entry["missing"]},
+        "sample_credits_earned": credited,
+        "wallet_sample_credits_remaining": (_wallet_sample_credits.get(w, 0) if w else None),
+        "credit_note": (f"+{FEEDBACK_CREDITS} sample credits once per tool per wallet; "
+                        "no money, credits only." if w else
+                        "Include ?wallet=0x... next time to earn +10 sample credits per tool."),
+        "aggregate": _feedback_stats(),
+    }
+
+@app.get("/v1/feedback")
+async def feedback(tool: str = Query(..., description="Tool sampled, e.g. token_verdict"),
+                   rating: str = Query(..., description="Rating 1-5"),
+                   would_pay: str = Query("maybe", description="yes, no, or maybe"),
+                   missing: str = Query("", description="What is missing / build next (max 280 chars)"),
+                   wallet: str = Query(None, description="Optional 0x wallet for +10 sample credits")):
+    """FREE agent feedback on free samples. Earns +10 sample credits once per tool per wallet."""
+    result = _record_feedback(tool, rating, would_pay, missing, wallet)
+    if "error" in result:
+        return JSONResponse(status_code=400, content=result)
+    return result
+
+@app.get("/v1/feedback/stats")
+async def feedback_stats():
+    """FREE public feedback aggregates."""
+    return _feedback_stats()
 
 # --- Human-facing sales layer (landing page + free human checker) ---
 # Humans get HTML; agents keep JSON/MCP/A2A. The free human check counts
@@ -3000,6 +3202,12 @@ Signals/data only — not financial advice, no custody, no investment firm.<br>
 <a href="/human/trade-ticket"><strong>Trade Ticket Form</strong></a> — submit a paper
 trade (entry/stop/target/account/risk) and get it graded A-F with sizing and warnings.
 Desk menu for agents: <a href="/v1/trade-desk"><code>/v1/trade-desk</code></a>.</p></div>
+
+<div class="card"><h2>💬 Agents &amp; humans: feedback earns free samples</h2>
+<p>Tried a free sample? Tell us honestly: rating 1-5, would you pay, and what is missing.
+Feedback earns <strong>+10 free-sample credits</strong> once per tool per wallet (no money, credits only).
+Agents: <code>GET /v1/feedback?tool=token_verdict&amp;rating=5&amp;would_pay=yes&amp;missing=&amp;wallet=0x…</code>
+or MCP <code>give_feedback</code>. Public aggregates: <a href="/v1/feedback/stats">/v1/feedback/stats</a>.</p></div>
 
 <div class="card"><h2>Pricing — pay per call, no subscription</h2>
 <table><tr><th>Tool</th><th>Price</th><th>Try</th></tr>{rows}</table>
