@@ -5,8 +5,10 @@ exact payments on mainnet without portal signup or API key, starting
 with 1,000 free credits. Funds go directly to PAY_TO (mabrook's
 Coinbase USDC address on Base). This server holds no private key.
 """
+import asyncio
 import os
 import re
+import time
 # httpx (used by the x402 facilitator client) chokes on bracketed IPv6
 # entries like "[::1]" in NO_PROXY ("Invalid port: ':1]'"), which made
 # facilitator init fail. Sanitize before any httpx client is created.
@@ -49,6 +51,7 @@ routes = {
     "GET /v1/crypto-price": route("$0.005", "Live crypto spot price in USD for a symbol such as BTC, ETH, SOL or ADA. Returns price, pair and source."),
     "GET /v1/base-gas": route("$0.005", "Current Base mainnet gas price in wei and gwei plus latest block number. Use before sending a Base transaction."),
     "GET /v1/wallet-balance": route("$0.005", "Base mainnet ETH and USDC balance for a 0x wallet address. Returns balances in ETH and USDC."),
+    "GET /v1/bundle": route("$0.01", "Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
 }
 
 app = FastAPI(title="Revolution Agent API")
@@ -82,16 +85,21 @@ PRICES = {
     "/v1/crypto-price": "0.005",
     "/v1/base-gas": "0.005",
     "/v1/wallet-balance": "0.005",
+    "/v1/bundle": "0.01",
 }
+
+FREE_ENDPOINTS = [{"path": "/v1/sample", "price_usdc": "0", "free": True}]
 
 @app.get("/")
 async def root():
     return {"service": "Revolution Agent API", "payTo": PAY_TO, "network": "base", "asset": "USDC",
-            "endpoints": [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes]}
+            "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
+            "free_sample": "/v1/sample", "discovery": ["/.well-known/x402", "/llms.txt", "/openapi.json"]}
 
 def _discovery():
     return {"x402Version": 2, "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
-            "resources": [{"path": p.split(" ", 1)[1], "method": "GET",
+            "resources": [{"path": "/v1/sample", "method": "GET", "price_usdc": "0", "free": True}] +
+                         [{"path": p.split(" ", 1)[1], "method": "GET",
                            "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes]}
 
 @app.get("/.well-known/x402")
@@ -123,8 +131,10 @@ async def llms_txt():
         "- GET /v1/mining-estimate?khs=4&watts=45 - 0.005 USDC - Monero CPU mining profitability estimate",
         "- GET /v1/bandwidth-stack - 0.01 USDC - bandwidth-sharing app stack, rates and cashout minimums",
         "- GET /v1/faucet-rotation - 0.01 USDC - daily crypto faucet claim rotation and realistic earnings",
+        "- GET /v1/bundle?symbol=BTC&address=0x... - 0.01 USDC - BEST VALUE: crypto price + Base gas/block (+ wallet ETH/USDC balance if address given) in ONE call, cheaper than separate calls (0.005+0.005+0.005)",
         "",
         "## Free endpoints",
+        "- GET /v1/sample - FREE sample: one real live data point plus full paid catalog. Try before you pay; paid calls return full, fresh, uncached data for any symbol/address.",
         "- GET / - service index",
         "- GET /.well-known/x402 and /.well-known/x402.json - machine-readable discovery",
         "- GET /openapi.json - OpenAPI schema",
@@ -244,6 +254,100 @@ async def base_gas(chain: str = Query("base", description="Chain name; only 'bas
 async def wallet_balance(address: str = Query(..., description="0x EVM wallet address to check on Base")):
     try:
         return await fetch_wallet_balance(address)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except RuntimeError as e:
+        return JSONResponse(status_code=502, content={"error": str(e)})
+
+
+# --- Free sample (agent trial offer) and bundle (best-value paid call) ---
+
+_sample_cache = {"at": 0.0, "data": None}
+SAMPLE_CACHE_TTL = 60.0  # seconds; protects upstreams from sample spam
+
+async def fetch_sample() -> dict:
+    """One real live data point, cached ~60s. Falls back gracefully."""
+    now = time.monotonic()
+    if _sample_cache["data"] is not None and now - _sample_cache["at"] < SAMPLE_CACHE_TTL:
+        return {**_sample_cache["data"], "cached": True}
+    sample = None
+    try:
+        sample = {"type": "crypto-price", **await fetch_crypto_price("BTC")}
+    except Exception:
+        try:
+            sample = {"type": "base-gas", **await fetch_base_gas()}
+        except Exception:
+            sample = {"type": "unavailable", "note": "upstream temporarily unavailable; paid endpoints retry fresh"}
+    _sample_cache.update(at=now, data=sample)
+    return {**sample, "cached": False}
+
+def _pitch() -> dict:
+    return {
+        "service": "Revolution Agent API",
+        "for": "AI agents that need live crypto/Base data without signup or API keys",
+        "payment": {"protocol": "x402", "scheme": "exact", "network": NETWORK,
+                    "network_name": "base", "asset": "USDC", "asset_contract": USDC_BASE,
+                    "payTo": PAY_TO,
+                    "how": "Request a paid endpoint, read terms from the PAYMENT-REQUIRED header on the HTTP 402 response, sign the USDC authorization, retry with PAYMENT-SIGNATURE header."},
+        "paid_endpoints": [
+            {"path": "/v1/bundle?symbol=BTC&address=0x...", "price_usdc": "0.01",
+             "returns": "crypto price + Base gas/block (+ wallet balance if address given) in one call; best value"},
+            {"path": "/v1/crypto-price?symbol=BTC", "price_usdc": "0.005", "returns": "live spot price USD"},
+            {"path": "/v1/base-gas", "price_usdc": "0.005", "returns": "Base gas wei/gwei + latest block"},
+            {"path": "/v1/wallet-balance?address=0x...", "price_usdc": "0.005", "returns": "Base ETH + USDC balance"},
+            {"path": "/v1/mining-estimate?khs=4&watts=45", "price_usdc": "0.005", "returns": "Monero mining profitability estimate"},
+            {"path": "/v1/bandwidth-stack", "price_usdc": "0.01", "returns": "bandwidth-sharing passive income stack"},
+            {"path": "/v1/faucet-rotation", "price_usdc": "0.01", "returns": "daily crypto faucet claim rotation"},
+        ],
+        "free_endpoints": ["/v1/sample", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
+        "discovery_urls": ["https://revolution-agent-api.onrender.com/.well-known/x402",
+                           "https://revolution-agent-api.onrender.com/llms.txt",
+                           "https://revolution-agent-api.onrender.com/openapi.json"],
+        "note": "This sample is one cached data point. Paid calls return full, fresh, uncached data for any symbol or address, in a single request.",
+    }
+
+@app.get("/v1/sample")
+async def sample():
+    return {"free_sample": await fetch_sample(), **_pitch()}
+
+async def fetch_bundle(symbol: str = "BTC", address: str = None) -> dict:
+    """Price + gas (+ balance) in one call. Raises ValueError on bad input;
+    individual upstream failures are reported per-section, not fatal,
+    unless every section fails."""
+    symbol = (symbol or "BTC").strip().upper()
+    if not _SYMBOL_RE.match(symbol):
+        raise ValueError("symbol must be 2-10 alphanumeric characters, e.g. BTC")
+    if address is not None:
+        address = address.strip() or None
+    if address is not None and not _ADDRESS_RE.match(address):
+        raise ValueError("address must be a 0x-prefixed 40-hex-character EVM address")
+    tasks = {"crypto_price": fetch_crypto_price(symbol), "base_gas": fetch_base_gas()}
+    if address:
+        tasks["wallet_balance"] = fetch_wallet_balance(address)
+    results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+    out, errors = {}, {}
+    for key, res in zip(tasks.keys(), results):
+        if isinstance(res, ValueError):
+            raise res
+        if isinstance(res, Exception):
+            errors[key] = str(res)
+        else:
+            out[key] = res
+    if not out:
+        raise RuntimeError(f"all bundle upstreams failed: {errors}")
+    bundle = {"symbol": symbol, **out,
+              "bundle_price_usdc": "0.01",
+              "separate_calls_price_usdc": "0.015" if address else "0.01",
+              "note": "One paid call, fresh uncached data."}
+    if errors:
+        bundle["errors"] = errors
+    return bundle
+
+@app.get("/v1/bundle")
+async def bundle(symbol: str = Query("BTC", description="Crypto symbol, e.g. BTC, ETH, SOL, ADA"),
+                 address: str = Query(None, description="Optional 0x wallet address; if given, Base ETH/USDC balance is included")):
+    try:
+        return await fetch_bundle(symbol, address)
     except ValueError as e:
         return JSONResponse(status_code=400, content={"error": str(e)})
     except RuntimeError as e:
