@@ -42,6 +42,9 @@ PAY_TO_SOLANA = os.environ.get(
 SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"  # Solana mainnet
 USDC_SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  # Circle USDC mint
 SOLANA_ENABLED = bool(PAY_TO_SOLANA) and ExactSvmServerScheme is not None
+BLACKJACK_LICENCE_PRICE = "250.00"
+BLACKJACK_APP_PATH = "/blackjack/app"  # gated; buyers never get a public coach link
+BLACKJACK_SALES_PATH = "/blackjack"
 
 def _payment_options():
     """Accepted x402 payment rails, for discovery/docs payloads."""
@@ -121,6 +124,7 @@ _BAZAAR_META = {
     "/v1/jobs/human-desk": ({"task": "Complete owner verification step", "url": "https://example.com", "own_account": "true"}, ["task", "url", "own_account"], {"job_id": "job_...", "status": "needs_owner_action"}, ["human-in-the-loop", "browser", "jobs", "premium"]),
     "/v1/agent-audit": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "verdict": "ready"}, ["agent", "audit", "x402", "mcp", "a2a"]),
     "/v1/token-dossier": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "solid", "score": 100}, ["token", "dossier", "risk", "premium"]),
+    "/v1/blackjack-licence": ({}, [], {"licence_code": "BJ-XXXX-XXXX-XXXX", "app_url": "/blackjack/app", "activation": "POST /v1/blackjack-licence/activate", "licence": "one-time"}, ["blackjack", "licence", "coach", "premium"]),
     "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust"]),
 }
 
@@ -137,8 +141,8 @@ def _bazaar_extension(path):
         input_schema={"properties": props, "required": required},
         output=_BazaarOutput(example=dict(output_example)))
 
-def route(price, description, path=None, bazaar=True):
-    if "30% below" not in description:
+def route(price, description, path=None, bazaar=True, market_claim=True):
+    if market_claim and "30% below" not in description:
         description = description.rstrip() + f" Priced {price}, exactly 30% below market."
     accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
     if SOLANA_ENABLED:
@@ -187,6 +191,7 @@ routes = {
     "POST /v1/jobs/human-desk": route("$2.10", path="/v1/jobs/human-desk", bazaar=False, description="Premium human+browser task desk job, 30% below the $3 market price ($2.10), owner own-account only. No free samples."),
     "GET /v1/agent-audit": route("$0.70", path="/v1/agent-audit", description="Agent readiness audit, 30% below the $1 market price ($0.70): instant automated x402/MCP/A2A/llms.txt/OpenAPI/agent-card checks on a public https agent/API URL, score/grade, broken-listing findings, prioritized fixes. No free samples."),
     "GET /v1/token-dossier": route("$3.50", path="/v1/token-dossier", description="Premium token deep dossier, 30% below the $5 market price ($3.50): safety verdict + exitability at your size + owner powers (mint/blacklist/proxy/pause), holder/liquidity concentration, verdict and what would change it. Instant automated dossier. Not financial advice. No free samples."),
+    "GET /v1/blackjack-licence": route("$250.00", path="/v1/blackjack-licence", market_claim=False, description="Blackjack Coach Simulator one-time licence ($250.00 USDC, one-time, not a subscription): provider presets (Pragmatic/Evolution/Playtech/Ezugi/Betsoft/RTG and more), automatic player/dealer card entry, one clear HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout. Paid response shows licence code ONCE; activate at gated /blackjack/app (one buyer, one device, wallet+device bound, one active session, watermarked; sharing voids licence; no public link). Honest disclaimer: basic strategy/counting coach only - online half-shoe/RNG games give no counting edge and no profit is guaranteed. No free samples."),
     "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
 }
 
@@ -221,6 +226,7 @@ PRICES = {
     "/v1/jobs/human-desk": "2.10",
     "/v1/agent-audit": "0.70",
     "/v1/token-dossier": "3.50",
+    "/v1/blackjack-licence": "250.00",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -3152,6 +3158,7 @@ def _community() -> dict:
             {"path": "/v1/wishlist", "what": "Demand/preorder: What tool do you wish existed? First 25 requesters get first access at launch price when built. No free tools."},
             {"path": "/v1/wishlist/board", "what": "aggregated preorder board ranked by count, median max price, no wallets exposed"},
             {"path": "/human/trade-ticket", "what": "human paper trade-ticket form: R:R, sizing, grade"},
+            {"path": "/blackjack", "what": "Blackjack Coach Simulator sales page: $250 one-time licence, provider presets, auto card entry, KEEP/RAISE, one-screen; pay GET /v1/blackjack-licence via x402 USDC Base/Solana; no free samples, no online counting edge"},
         ],
         "agent_language": {
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http",
@@ -3179,9 +3186,17 @@ def _community() -> dict:
             "track_record": "Included in paid /v1/signals board.",
             "disclaimer": "Signals/data only - not financial advice, NOT an investment firm, no custody, no pooled funds, no guaranteed returns.",
         },
+        "blackjack_coach_licence": {
+            "sales_page": "/blackjack", "paid_endpoint": "/v1/blackjack-licence",
+            "price_usdc": BLACKJACK_LICENCE_PRICE, "billing": "one-time licence, not a subscription",
+            "delivery": "paid x402 response shows licence code once; activate at gated /blackjack/app (one buyer, one device, one active session, watermarked; sharing voids licence; no public link)",
+            "features": "provider presets, automatic player/dealer card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout",
+            "disclaimer": "Coach/basic-strategy aid only. Online half-shoe/RNG blackjack gives no counting edge; no profit guaranteed.",
+            "no_free_samples": True,
+        },
         "payment": _payment_block(),
         "customer_service_promises": [
-            "No free samples: pay per call $0.0007-3.50, 30% below market prices",
+            "No free samples: tools pay per call $0.0007-3.50, 30% below market prices; Blackjack Coach licence $250 one-time at /blackjack",
             "Clean JSON errors with HTTP 400 for bad input, 502 only when all upstreams fail; per-source errors listed, not hidden",
             "Fresh data on paid calls; 60s cache only on premium verdict/scan",
             "Honest labels: samples say sample, estimates say estimate, heuristics say not financial advice",
@@ -4408,6 +4423,17 @@ TOOL_CATALOG = [
         "sample_handler": "token_dossier_sample",
         "tags": ["token", "dossier", "risk", "premium", "exitability"],
     },
+    {
+        "name": "blackjack_licence", "path": "/v1/blackjack-licence",
+        "title": "Blackjack Coach Simulator - One-Time Licence ($250)",
+        "when": "a human player wants a one-screen blackjack coach licence - $250.00 one-time, not per call, not a subscription; sales page GET /blackjack",
+        "what": "licence code shown ONCE (no public link) for gated /blackjack/app: one buyer, one device, buyer-wallet + device-fingerprint bound activation, one active session, wallet watermark, sharing voids licence; coach features: provider presets (Blaze/Pragmatic, Evolution, Ezugi, Playtech, Betsoft, RTG, Atlantic City, single-deck 6:5, Custom) with rules-matched calls, automatic player/dealer card entry (no manual switching), one clear HIT/STAND/DOUBLE/SPLIT/SURRENDER call, KEEP/RAISE bet guidance (no LOWER), Hi-Lo running/true count, practice mode, small-font one-screen phone layout, no scrolling. Honest disclaimer: coach/basic-strategy aid only - online half-shoe and RNG games give no counting edge, house edge remains, no profit guaranteed, gamble responsibly and only where legal",
+        "input": _schema({}),
+        "example": {},
+        "example_text": "Buy the Blackjack Coach Simulator one-time licence for $250",
+        "sample_handler": "blackjack_licence_sample",
+        "tags": ["blackjack", "licence", "coach", "basic-strategy", "card-counting", "premium"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -4862,7 +4888,8 @@ async def x402_service_manifest():
         "version": SERVICE_VERSION,
         "description": ("Pay-per-call decision tools for AI agents, priced below "
                         "competitors ($0.0007-3.50 USDC), every tool pay-per-call, no free "
-                        "samples. No signup, no API key."),
+                        "samples, plus Blackjack Coach Simulator $250 one-time licence "
+                        "(/blackjack, pay /v1/blackjack-licence). No signup, no API key."),
         "base_url": BASE_URL,
         "payment": _payment_block(),
         "discovery": {
@@ -4876,9 +4903,16 @@ async def x402_service_manifest():
             "stats": BASE_URL + "/v1/stats",
             "wishlist": BASE_URL + "/v1/wishlist",
             "wishlist_board": BASE_URL + "/v1/wishlist/board",
+            "blackjack_sales_page": BASE_URL + "/blackjack",
+            "blackjack_licence": BASE_URL + "/v1/blackjack-licence",
         },
-        "sample_policy": ("No free samples. "
-                               "Pay per call $0.0007-3.50."),
+        "sample_policy": ("No free samples. Tools pay per call $0.0007-3.50; "
+                               "Blackjack Coach licence $250.00 one-time."),
+        "blackjack_coach_licence": {"sales_page": BASE_URL + "/blackjack",
+            "paid_endpoint": BASE_URL + "/v1/blackjack-licence",
+            "price_usdc": BLACKJACK_LICENCE_PRICE, "billing": "one-time",
+            "delivery": "licence code shown once in paid response; gated /blackjack/app activation, one buyer one device",
+            "disclaimer": "Coach only; online half-shoe/RNG games give no counting edge; no profit guaranteed."},
         "wishlist_ask": _wishlist_ask_block(),
         "tools": tools,
     }
@@ -4937,7 +4971,7 @@ def _llms_text():
 
 Pay-per-call decision tools in USDC on Base or Solana (same price), x402 exact scheme.
 No signup. No API key. Your wallet is your account.
-NO FREE SAMPLES. Prices $0.0007-3.50 per call, 30% below market prices.
+NO FREE SAMPLES. Tool prices $0.0007-3.50 per call, 30% below market prices. Blackjack Coach Simulator licence: $250.00 one-time (sales page /blackjack, pay GET /v1/blackjack-licence).
 Every tool is priced exactly 30% below market: $0.02->$0.014, $0.01->$0.007, $0.005->$0.0035, research/code/token-dossier $5->$3.50, human-desk $3->$2.10, agent-audit $1->$0.70.
 Per-endpoint /sample routes return HTTP 402 with price + pay link, no data.
 Discovery/metadata only (no data): this file, /community, /v1/stats,
@@ -4970,6 +5004,12 @@ Base URL: {BASE_URL}
 ## Paid endpoints (full, fresh, custom data)
 {paid}
 
+## Blackjack Coach Simulator licence ($250 one-time)
+- Sales page: GET {BASE_URL}/blackjack
+- Buy: GET {BASE_URL}/v1/blackjack-licence - $250.00 USDC one-time via x402 on Base or Solana (payTo above). Paid response shows licence code once; activate at gated /blackjack/app - one buyer, one device, wallet+device bound, one active session, watermarked, sharing voids licence, no public link. No free samples, not a subscription.
+- Features: provider presets (Pragmatic/Evolution/Playtech/Ezugi/Betsoft/RTG/Atlantic City/single-deck 6:5/Custom), automatic player/dealer card entry, one HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout.
+- Honest disclaimer: basic-strategy/counting coach only. Online half-shoe/RNG games give no counting edge; house edge remains; no profit guaranteed.
+
 ## Feedback and wishlist (no credits, no free tools)
 - GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.01&missing=&wallet=YOUR_WALLET
   Feedback accepted, no credits. Aggregates: GET /v1/feedback/stats
@@ -4985,7 +5025,7 @@ Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.01
 
 ## FAQ
 Q: Account, signup, API key? A: No. Wallet signature is your identity.
-Q: Samples? A: None. No free samples, no credits. Prices $0.0007-3.50.
+Q: Samples? A: None. No free samples, no credits. Tools $0.0007-3.50/call; Blackjack Coach licence $250 one-time.
 Q: Refunds? A: x402 exact settles on-chain, cannot be refunded.
 Q: Chains/assets? A: USDC on Base (eip155:8453) or Solana, same price.
 Q: Errors? A: 400 invalid input, 402 payment terms, 502 upstreams failed.
@@ -5672,6 +5712,583 @@ async def human():
     """Human landing page: pricing menu, how to pay, FAQ. No free checks."""
     return HTMLResponse(_landing_html())
 
+# --- Blackjack Coach Simulator: $250 one-time licence, anti-share gated ---
+# Anti-share design (best possible for a web page):
+# - Buyers NEVER receive a public/shareable coach link. The coach is served
+#   only at /blackjack/app behind a licence session.
+# - Licence code is shown ONCE in the paid response and stored only as a
+#   SHA-256 hash. First activation binds code -> buyer wallet + device
+#   fingerprint hash. A second device is rejected (already_bound).
+# - One active session per licence: re-activation on the SAME device mints
+#   a new session token and kicks the old one. Sessions expire (4h).
+# - The gated page is watermarked with the buyer wallet short + licence
+#   suffix, right-click/copy are deterred, and it heartbeats the licence
+#   check endpoint so a kicked/expired session locks itself.
+# - Honest limit: no web page can be fully DRM'd - a determined buyer can
+#   screenshot or retype strategy tables. The gate stops casual link/code
+#   sharing; the watermark makes leaks attributable; sharing voids the
+#   licence (support/updates/session) per the sales terms.
+# - Persistence limit: records are in-memory (hashed at rest in-process)
+#   and reset on restart/deploy, like job/feedback state. A durable store
+#   is required before high-volume licence sales.
+import hashlib as _hashlib
+import secrets as _secrets
+from datetime import timedelta as _timedelta
+
+BLACKJACK_SESSION_HOURS = 4
+_blackjack_licences = {}  # sha256(code) -> record dict (no plaintext code)
+_blackjack_sessions = {}  # sha256(session_token) -> licence code hash
+
+def _bj_hash(value: str) -> str:
+    return _hashlib.sha256((value or "").strip().encode()).hexdigest()
+
+def _bj_wallet_short(wallet) -> str:
+    w = (wallet or "").strip()
+    return (w[:6] + "…" + w[-4:]) if len(w) > 12 else (w or "wallet-unbound")
+
+def _bj_payer_wallet(request) -> str:
+    """Best-effort buyer wallet from the x402 PAYMENT-SIGNATURE header."""
+    try:
+        hdr = request.headers.get("payment-signature") or request.headers.get("x-payment") or ""
+        if not hdr:
+            return ""
+        data = json.loads(base64.b64decode(hdr + "=" * (-len(hdr) % 4)))
+        payload = data.get("payload") or {}
+        auth = payload.get("authorization") or {}
+        return (auth.get("from") or payload.get("from") or data.get("payer") or "").strip()
+    except Exception:
+        return ""
+
+def _issue_blackjack_licence(buyer_wallet: str = ""):
+    raw = _secrets.token_hex(8).upper()  # 64-bit code, shown once
+    code = f"BJ-{raw[:4]}-{raw[4:8]}-{raw[8:12]}-{raw[12:16]}"
+    _blackjack_licences[_bj_hash(code)] = {
+        "issued_at": _dt.now(_tz.utc).isoformat(),
+        "buyer_wallet": (buyer_wallet or "").strip(),
+        "device_hash": None, "activated_at": None,
+        "session_hash": None, "session_expires_at": None,
+        "code_suffix": code[-4:],
+    }
+    return code
+
+def _bj_record_for_code(code: str):
+    return _blackjack_licences.get(_bj_hash(code or ""))
+
+def _bj_session_record(token: str):
+    """Return (code_hash, record) for a live session token, else (None, None)."""
+    if not token:
+        return None, None
+    code_hash = _blackjack_sessions.get(_bj_hash(token))
+    rec = _blackjack_licences.get(code_hash or "")
+    if not rec or rec.get("session_hash") != _bj_hash(token):
+        return None, None
+    exp = rec.get("session_expires_at")
+    if exp and _dt.fromisoformat(exp) <= _dt.now(_tz.utc):
+        return None, None
+    return code_hash, rec
+
+def _bj_activate(code: str, device: str, wallet: str = ""):
+    """Bind code to device (first use) and mint the one active session.
+
+    Returns (status_code, payload). Same-device re-activation kicks the
+    previous session; a different device is rejected.
+    """
+    code = (code or "").strip().upper()
+    device = (device or "").strip()
+    wallet = (wallet or "").strip()
+    if not code or len(device) < 8:
+        return 400, {"error": "code and device fingerprint (min 8 chars) required",
+                     "status": "invalid_request"}
+    rec = _bj_record_for_code(code)
+    if rec is None:
+        return 404, {"error": "licence code not recognised", "status": "unknown_code"}
+    if rec["buyer_wallet"] and wallet and wallet.lower() != rec["buyer_wallet"].lower():
+        return 403, {"error": "licence is bound to a different buyer wallet",
+                     "status": "wallet_mismatch",
+                     "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"])}
+    device_hash = _bj_hash(device)
+    first = rec["device_hash"] is None
+    if not first and rec["device_hash"] != device_hash:
+        return 403, {"error": "licence already bound to another device; "
+                              "one buyer, one device - sharing voids the licence",
+                     "status": "already_bound",
+                     "activated_at": rec["activated_at"],
+                     "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"])}
+    if first:
+        rec["device_hash"] = device_hash
+        rec["activated_at"] = _dt.now(_tz.utc).isoformat()
+        if wallet and not rec["buyer_wallet"]:
+            rec["buyer_wallet"] = wallet
+    # One active session: kick any previous session for this licence.
+    if rec.get("session_hash"):
+        _blackjack_sessions.pop(rec["session_hash"], None)
+    token = _secrets.token_urlsafe(32)
+    expires = _dt.now(_tz.utc) + _timedelta(hours=BLACKJACK_SESSION_HOURS)
+    rec["session_hash"] = _bj_hash(token)
+    rec["session_expires_at"] = expires.isoformat()
+    _blackjack_sessions[rec["session_hash"]] = _bj_hash(code)
+    return 200, {
+        "status": "activated" if first else "already_bound_same_device",
+        "message": ("Licence activated on this device." if first else
+                    "Licence already bound to this device; new session issued, "
+                    "previous session kicked."),
+        "session_token": token,
+        "session_expires_at": rec["session_expires_at"],
+        "session_hours": BLACKJACK_SESSION_HOURS,
+        "app_url": BASE_URL + "/blackjack/app",
+        "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"]),
+        "licence_suffix": rec["code_suffix"],
+        "terms": "One buyer, one device, one active session. Sharing the code, "
+                 "session or page voids the licence (support/updates/session).",
+    }
+
+@app.get("/v1/blackjack-licence", tags=["premium"])
+async def blackjack_licence(request: Request):
+    """PAID $250.00 one-time Blackjack Coach Simulator licence.
+
+    Reachable only after x402 payment settles (Base or Solana USDC to the
+    existing payTo). Returns the licence code ONCE - no public coach link
+    is given to buyers; the coach lives behind /blackjack/app activation.
+    """
+    buyer_wallet = _bj_payer_wallet(request)
+    code = _issue_blackjack_licence(buyer_wallet)
+    return {
+        "product": "Blackjack Coach Simulator",
+        "licence": "one-time licence (not a subscription, not per call)",
+        "price_usdc": BLACKJACK_LICENCE_PRICE,
+        "licence_code": code,
+        "access_code": code,
+        "code_shown_once": True,
+        "buyer_wallet": buyer_wallet or None,
+        "buyer_wallet_short": _bj_wallet_short(buyer_wallet),
+        "sales_page": BASE_URL + BLACKJACK_SALES_PATH,
+        "app_url": BASE_URL + "/blackjack/app",
+        "activate_url": BASE_URL + "/v1/blackjack-licence/activate",
+        "how_to_use": ("1) Open /blackjack/app on the ONE device you will play "
+                       "from. 2) Enter this licence code once - it binds to "
+                       "your buyer wallet + that device fingerprint and starts "
+                       "your single active session (4h, re-activate on the same "
+                       "device to renew; a new login kicks the old session). "
+                       "3) Pick your provider preset, tap your cards then the "
+                       "dealer card (entry switches automatically), follow the "
+                       "one clear HIT/STAND/DOUBLE/SPLIT call and KEEP/RAISE "
+                       "bet guidance. There is no public coach link to share."),
+        "anti_share_terms": ("One buyer, one device, one active session. The "
+                             "code activates on first use only; a second device "
+                             "is rejected. The gated page is watermarked with "
+                             "your wallet. Sharing the code, session or page "
+                             "voids the licence."),
+        "features": [
+            "Provider presets: Blaze/Pragmatic Play, Evolution, Ezugi, Playtech, Betsoft, RTG, Atlantic City, single-deck 6:5, Custom - calls adjust to each rule set (decks, S17/H17, DAS, surrender, 3:2 vs 6:5)",
+            "Automatic card entry: your 2 cards -> dealer card -> your cards, no manual switching",
+            "One clear call: HIT / STAND / DOUBLE / SPLIT / SURRENDER where offered, with short reason",
+            "KEEP / RAISE bet guidance from the count (no LOWER strip blocking the view)",
+            "Hi-Lo running count and true count, decks-left, practice mode",
+            "Small-font one-screen phone layout, no scrolling up and down",
+            "Gated app only (/blackjack/app): licence session required, wallet watermark, no public link",
+        ],
+        "support": ("Support: keep your licence code and payment transaction; "
+                    "contact via our PayAPI Market listing (search Revolution "
+                    "Agent API) - the owner reads listing contact mail. "
+                    "The code is shown once in this paid response and stored "
+                    "only as a hash; save it now."),
+        "persistence_note": ("Licence/session records are hashed and held "
+                             "in-memory; they reset on server restart/deploy. "
+                             "Keep your code + payment tx as proof for "
+                             "re-issue/support if that happens."),
+        "disclaimer": ("Honest disclaimer: this is a basic-strategy/counting "
+                       "coach and simulator only. Online live-dealer games "
+                       "typically deal about half the shoe and RNG games "
+                       "reshuffle every hand, so counting gives no edge online "
+                       "and the house edge remains. No profit is guaranteed; "
+                       "you can lose money. Gamble responsibly, only where "
+                       "legal, and never with money you cannot afford to lose. "
+                       "Not financial advice."),
+        "no_free_samples": True,
+        "issued_at": _dt.now(_tz.utc).isoformat(),
+    }
+
+@app.post("/v1/blackjack-licence/activate", tags=["premium"])
+async def blackjack_licence_activate(request: Request,
+                                     code: str = Query("", description="Licence code BJ-XXXX-XXXX-XXXX-XXXX"),
+                                     device: str = Query("", description="Device fingerprint string/hash from the app"),
+                                     wallet: str = Query("", description="Buyer wallet (optional; must match payment wallet if bound)")):
+    """Activate a licence: bind code to buyer wallet + device, mint session.
+
+    Free to call (the licence itself is the paid product). First use binds;
+    same device re-activation renews and kicks the old session; a second
+    device is rejected with already_bound. Sets an HttpOnly session cookie
+    for /blackjack/app and also returns the session token once.
+    """
+    if not code or not device:
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                code = code or str(body.get("code") or "")
+                device = device or str(body.get("device") or "")
+                wallet = wallet or str(body.get("wallet") or "")
+        except Exception:
+            pass
+    status, payload = _bj_activate(code, device, wallet)
+    resp = JSONResponse(payload, status_code=status)
+    if status == 200:
+        resp.set_cookie("bj_session", payload["session_token"],
+                        max_age=BLACKJACK_SESSION_HOURS * 3600,
+                        httponly=True, samesite="lax", path="/")  # path=/ so heartbeat /v1/.../check sees it
+    return resp
+
+@app.get("/v1/blackjack-licence/check", tags=["premium"])
+async def blackjack_licence_check(request: Request,
+                                  code: str = Query("", description="Licence code (optional)"),
+                                  device: str = Query("", description="Device fingerprint (optional)"),
+                                  session: str = Query("", description="Session token (optional; or bj_session cookie / X-BJ-Session header)")):
+    """Licence/session check: activated, already_bound, session live/expired."""
+    token = session or request.headers.get("x-bj-session") or request.cookies.get("bj_session") or ""
+    if token:
+        _ch, rec = _bj_session_record(token)
+        if rec:
+            return {"status": "session_active", "valid": True,
+                    "session_expires_at": rec["session_expires_at"],
+                    "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"]),
+                    "licence_suffix": rec["code_suffix"]}
+        return JSONResponse({"status": "session_invalid_or_expired", "valid": False},
+                            status_code=401)
+    rec = _bj_record_for_code(code) if code else None
+    if rec is None:
+        return JSONResponse({"status": "unknown_code", "valid": False}, status_code=404)
+    bound = rec["device_hash"] is not None
+    same = bound and device and rec["device_hash"] == _bj_hash(device)
+    return {"status": "already_bound" if bound else "not_activated",
+            "valid": bool(same) if device else bound,
+            "bound_to_this_device": bool(same),
+            "activated_at": rec["activated_at"],
+            "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"]),
+            "licence_suffix": rec["code_suffix"]}
+
+def _blackjack_sales_html() -> str:
+    jsonld = json.dumps({
+        "@context": "https://schema.org", "@type": "SoftwareApplication",
+        "name": "Blackjack Coach Simulator",
+        "applicationCategory": "GameApplication", "operatingSystem": "Web",
+        "url": BASE_URL + BLACKJACK_SALES_PATH,
+        "description": "One-screen blackjack coach: provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count. $250 one-time licence, one buyer one device, gated app. Coach only - online half-shoe/RNG games give no counting edge.",
+        "offers": {"@type": "Offer", "name": "Blackjack Coach Simulator one-time licence",
+                   "price": BLACKJACK_LICENCE_PRICE, "priceCurrency": "USD",
+                   "url": BASE_URL + "/v1/blackjack-licence"}})
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackjack Coach Simulator — $250 One-Time Licence</title>
+<meta name="description" content="Blackjack Coach Simulator: provider presets, automatic player/dealer card entry, one clear HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout. $250 one-time licence via x402 USDC on Base or Solana. One buyer, one device, gated app - no public link, no free samples. Coach only - online half-shoe/RNG games give no counting edge.">
+<link rel="canonical" href="{BASE_URL}{BLACKJACK_SALES_PATH}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blackjack Coach Simulator — $250 One-Time Licence">
+<meta property="og:description" content="Provider presets, auto card entry, KEEP/RAISE, one screen. $250 one-time via x402 USDC Base/Solana. One buyer, one device. No free samples.">
+<meta property="og:url" content="{BASE_URL}{BLACKJACK_SALES_PATH}">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{jsonld}</script>
+<style>{_HUMAN_CSS}</style></head><body><div class="wrap">
+<header><span class="badge">One-time licence · $250 USDC · Base or Solana · one buyer, one device</span>
+<h1>Blackjack Coach <span class="grad">Simulator</span></h1>
+<p class="sub">Tap your cards, get one clear call. Built for live play on your phone:
+provider rules, automatic card entry, count and bet guidance — all on one screen,
+behind your personal licence gate.</p></header>
+
+<div class="card"><h2>$250 one-time licence</h2>
+<p class="price" style="font-size:28px">$250.00 USDC — one time, not per call, not a subscription</p>
+<p>Pay via <strong>x402</strong> (exact scheme, USDC on <strong>Base</strong> or
+<strong>Solana</strong>, your choice) to the existing payTo:
+Base <code>{_esc(PAY_TO)}</code> (eip155:8453) ·
+Solana <code>{_esc(PAY_TO_SOLANA)}</code>.</p>
+<p><strong>Buy:</strong> <code>GET {BASE_URL}/v1/blackjack-licence</code></p>
+<ol>
+<li>GET the buy endpoint without payment — HTTP 402 returns terms in the PAYMENT-REQUIRED header.</li>
+<li>Connect an x402-capable wallet/agent and sign the $250.00 USDC authorization (Base or Solana).</li>
+<li>Retry with the PAYMENT-SIGNATURE header. The paid response shows your
+<strong>licence code once</strong> — save it. No public coach link is issued.</li>
+<li>Open <a href="/blackjack/app"><code>/blackjack/app</code></a> on the
+<strong>one device</strong> you will play from and enter the code. First
+activation binds the licence to your buyer wallet + that device and starts
+your single active session (4 hours; re-activate on the same device to renew —
+a new login kicks the old session).</li>
+</ol>
+<p class="muted"><strong>Important:</strong> a plain USDC transfer to either payTo does
+<em>not</em> deliver a licence — payment must go through x402 so the licence code
+can be issued in the paid response. No free samples. x402 exact payments settle
+on-chain and cannot be refunded, so read the disclaimer and licence terms below
+before paying. Never share your seed phrase or private key with anyone, including us.</p></div>
+
+<div class="card"><h2>Licence terms — anti-share</h2>
+<ul>
+<li><strong>One buyer, one device, one active session.</strong> The code
+activates on first use only and binds to your buyer wallet + device
+fingerprint. A second device is rejected.</li>
+<li><strong>Sharing voids the licence.</strong> Sharing the code, session,
+screenshots-for-access, or the gated page ends support, updates and session access.</li>
+<li>The gated app is <strong>watermarked with your wallet</strong>; leaks are attributable.</li>
+<li>Honest limit: no web page can be fully DRM'd — a determined buyer can
+screenshot strategy tables. The gate stops casual link/code sharing, which is
+what it is built for. Licence records are hashed and held in-memory; they
+reset on server restart/deploy, so keep your code + payment transaction as
+proof for re-issue/support.</li>
+</ul></div>
+
+<div class="card"><h2>What you get</h2>
+<ul>
+<li><strong>Provider presets</strong> — Blaze · Pragmatic Play, Evolution, Ezugi,
+Playtech, Betsoft, RTG, Atlantic City rules, single-deck 6:5, and Custom.
+Pick your game and the calls adjust to its rules: decks, dealer stands/hits
+soft 17, double-after-split, surrender, 3:2 vs 6:5 payout.</li>
+<li><strong>Automatic card entry</strong> — tap your first 2 cards, then the
+dealer card, then your next cards. The menu switches player/dealer for you;
+no manual switching mid-hand. A small button logs other players' cards for the count.</li>
+<li><strong>One clear call</strong> — HIT / STAND / DOUBLE / SPLIT (and SURRENDER
+where the game offers it), big and pinned at the top with a short reason.</li>
+<li><strong>KEEP / RAISE bet guidance</strong> — bet suggestion from the true
+count, sized to your money and normal bet. No LOWER strip blocking your view.</li>
+<li><strong>Hi-Lo count</strong> — running count, true count and decks left,
+plus insurance guidance (only at true count +3 or higher).</li>
+<li><strong>One-screen phone layout</strong> — small font, everything fits on
+one screen, no scrolling up and down while the clock runs.</li>
+<li><strong>Gated app</strong> at <code>/blackjack/app</code> — licence session
+required, wallet watermark, session heartbeat lock.</li>
+</ul></div>
+
+<div class="card"><h2>Honest disclaimer — read before you pay</h2>
+<p>This is a <strong>basic-strategy and counting coach/simulator only</strong>.
+It does not beat the casino. Online live-dealer blackjack typically deals only
+about <strong>half the shoe</strong> before shuffling, and RNG blackjack
+reshuffles every hand — in both cases <strong>card counting gives no edge
+online</strong> and the house edge (about 0.47% on a good 3:2 game, far worse
+on 6:5) remains. Perfect play loses less; it does not guarantee profit, and
+you can lose money. Gamble responsibly, only where legal and only with money
+you can afford to lose. Not financial advice. We do not play your account or
+gamble your money for you.</p></div>
+
+<div class="card"><h2>FAQ</h2>
+<p><strong>One-time or subscription?</strong> One-time $250 licence. No per-call fees for the coach.</p>
+<p><strong>Free sample?</strong> No. No free samples — this page describes exactly what the licence delivers.</p>
+<p><strong>How is the licence delivered?</strong> Code shown once in the paid
+x402 response; activate it at <code>/blackjack/app</code> on your one device.
+No public/shareable coach link is given to buyers.</p>
+<p><strong>New phone?</strong> Licences are one-device; contact support with
+your code + payment transaction about a device move. Sharing voids the licence.</p>
+<p><strong>Support?</strong> Keep your licence code and payment transaction;
+contact via our PayAPI Market listing (search Revolution Agent API).</p>
+<p><strong>AI agents?</strong> Catalog at <a href="/llms.txt">/llms.txt</a>,
+community at <a href="/community">/community</a>, MCP at <code>POST /mcp</code>
+(tool <code>blackjack_licence</code>), price menu at <a href="/v1/sample">/v1/sample</a>.</p></div>
+
+<footer>Blackjack Coach Simulator · one buyer, one device · coach only, no online counting edge, no profit guaranteed ·
+<a href="/human">/human</a> · <a href="/community">agents</a> · <a href="/llms.txt">llms.txt</a></footer>
+</div></body></html>"""
+
+@app.get("/blackjack", response_class=HTMLResponse, tags=["discovery"])
+async def blackjack_sales():
+    """Blackjack Coach Simulator sales page: $250 one-time licence.
+
+    Public sales copy only - no coach, no public coach link, no free
+    samples. Licence code is delivered by paid GET /v1/blackjack-licence;
+    the coach itself is gated at /blackjack/app.
+    """
+    return HTMLResponse(_blackjack_sales_html())
+
+_BJ_FINGERPRINT_JS = """
+async function bjDevice(){
+  let id=localStorage.getItem('bj_device_id');
+  if(!id){id='bjdev-'+Math.random().toString(36).slice(2)+Date.now().toString(36);
+    localStorage.setItem('bj_device_id',id);}
+  const raw=[id,navigator.userAgent,screen.width+'x'+screen.height,
+    Intl.DateTimeFormat().resolvedOptions().timeZone||'',
+    navigator.language||''].join('|');
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+"""
+
+def _blackjack_unlock_html(msg="") -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackjack Coach — Licence Unlock</title>
+<meta name="robots" content="noindex,nofollow">
+<style>{_HUMAN_CSS}</style></head><body><div class="wrap">
+<header><span class="badge">Licensed buyers only · one buyer, one device</span>
+<h1>Blackjack Coach <span class="grad">Unlock</span></h1>
+<p class="sub">Enter your licence code on the one device you will play from.
+First activation binds the licence to your buyer wallet + this device.
+A second device will be rejected. Sharing voids the licence.</p></header>
+<div class="card"><h2>Activate licence</h2>
+<p class="red" id="msg">{_esc(msg)}</p>
+<label for="code">Licence code</label>
+<input id="code" placeholder="BJ-XXXX-XXXX-XXXX-XXXX" autocomplete="off"
+ style="width:100%;text-transform:uppercase">
+<div style="margin-top:12px"><button id="go" type="button">Activate on this device</button></div>
+<p class="muted">No code? Buy the $250 one-time licence at
+<a href="/blackjack">/blackjack</a> (x402 USDC on Base or Solana).
+No free samples. Sessions last {BLACKJACK_SESSION_HOURS} hours; re-activate
+here on the same device to renew — a new login kicks the old session.</p></div>
+<footer>Coach only · online half-shoe/RNG games give no counting edge · no profit guaranteed</footer>
+</div><script>{_BJ_FINGERPRINT_JS}
+document.getElementById('go').onclick=async()=>{{
+  const code=document.getElementById('code').value.trim().toUpperCase();
+  const msg=document.getElementById('msg');
+  if(!code){{msg.textContent='Enter your licence code.';return;}}
+  msg.textContent='Activating…';
+  try{{
+    const device=await bjDevice();
+    const r=await fetch('/v1/blackjack-licence/activate?code='+encodeURIComponent(code)
+      +'&device='+encodeURIComponent(device),{{method:'POST'}});
+    const d=await r.json();
+    if(r.ok){{location.reload();}}
+    else{{msg.textContent=(d.error||d.status||'Activation failed');}}
+  }}catch(e){{msg.textContent='Network error - try again.';}}
+}};
+document.addEventListener('contextmenu',e=>e.preventDefault());
+</script></body></html>"""
+
+def _blackjack_app_html(rec) -> str:
+    watermark = _esc(_bj_wallet_short(rec.get("buyer_wallet")) + " · BJ…" + rec.get("code_suffix", ""))
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Blackjack Coach</title><meta name="robots" content="noindex,nofollow">
+<style>
+*{{box-sizing:border-box}}body{{margin:0;font-family:system-ui,sans-serif;background:#0b1020;color:#e8ecf8;font-size:13px;user-select:none;-webkit-user-select:none}}
+.wrap{{max-width:520px;margin:0 auto;padding:6px;display:flex;flex-direction:column;gap:5px;height:100dvh;overflow:hidden}}
+#verdict{{background:#16204a;border:1px solid #2b3a7a;border-radius:10px;padding:6px;text-align:center}}
+#call{{font-size:26px;font-weight:800;line-height:1.05}}#why{{color:#aab4d4;font-size:11px}}
+#bet{{font-weight:700;color:#8fe3b0;font-size:13px}}
+.row{{display:flex;gap:5px;align-items:center}}select,input{{background:#121a38;color:#e8ecf8;border:1px solid #2b3a7a;border-radius:8px;padding:5px;font-size:12px;min-width:0}}
+.table{{display:grid;grid-template-columns:1fr 1fr;gap:5px}}.box{{background:#121a38;border:1px solid #24306b;border-radius:10px;padding:5px;min-height:44px}}
+.lbl{{color:#9db4ff;font-size:10px}}.cards{{font-size:18px;font-weight:700;letter-spacing:2px}}
+#pad{{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}}
+#pad button,.btn{{background:#1b2752;color:#fff;border:1px solid #2b3a7a;border-radius:8px;padding:8px 2px;font-size:14px;font-weight:700;cursor:pointer}}
+.btn{{flex:1;font-size:11px;padding:6px 2px}}
+#wm{{position:fixed;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;
+transform:rotate(-24deg);font-size:22px;font-weight:800;color:rgba(255,255,255,.07);white-space:nowrap;z-index:5}}
+.foot{{color:#7d88ad;font-size:10px;text-align:center}}
+</style></head><body><div id="wm">{watermark}</div><div class="wrap">
+<div id="verdict"><div id="call">TAP YOUR CARDS</div><div id="why">Licensed to {watermark} · one buyer, one device</div>
+<div id="bet">KEEP BET</div></div>
+<div class="row"><select id="prov" style="flex:2"></select>
+<label>Money <input id="money" type="number" value="100" style="width:58px"></label>
+<label>Bet <input id="unit" type="number" value="5" style="width:48px"></label></div>
+<div class="table"><div class="box"><div class="lbl">DEALER</div><div class="cards" id="dcards">—</div></div>
+<div class="box"><div class="lbl">YOUR HAND <span id="htot"></span></div><div class="cards" id="pcards">—</div></div></div>
+<div class="row"><span id="next" style="flex:1;color:#9db4ff">Next card: YOURS</span>
+<span id="count">RC 0 · TC 0.0</span></div>
+<div id="pad"></div>
+<div class="row"><button class="btn" id="other">Other player's card</button>
+<button class="btn" id="undo">Undo</button><button class="btn" id="clear">Clear hand</button>
+<button class="btn" id="shoe">New shoe</button></div>
+<div class="foot">Coach only — online half-shoe/RNG: no counting edge, no profit guaranteed.
+Licensed to {watermark}. Sharing voids licence.</div>
+</div><script>
+const PROVIDERS={{
+ "Blaze · Pragmatic Play":{{decks:8,s17:1,das:1,surr:0,pay:"3:2"}},
+ "Evolution":{{decks:8,s17:1,das:1,surr:0,pay:"3:2"}},
+ "Ezugi":{{decks:8,s17:1,das:1,surr:0,pay:"3:2"}},
+ "Playtech":{{decks:8,s17:1,das:1,surr:0,pay:"3:2"}},
+ "Betsoft":{{decks:6,s17:0,das:1,surr:0,pay:"3:2"}},
+ "RTG":{{decks:6,s17:0,das:1,surr:0,pay:"3:2"}},
+ "Atlantic City":{{decks:8,s17:1,das:1,surr:1,pay:"3:2"}},
+ "Single-deck 6:5":{{decks:1,s17:0,das:0,surr:0,pay:"6:5"}},
+ "Custom (8D S17 DAS)":{{decks:8,s17:1,das:1,surr:0,pay:"3:2"}}}};
+let rules=PROVIDERS["Blaze · Pragmatic Play"],player=[],dealer=[],seen=[],otherNext=false;
+const RANKS=["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+const val=r=>r==="A"?11:["10","J","Q","K"].includes(r)?10:+r;
+const hilo=r=>["2","3","4","5","6"].includes(r)?1:["10","J","Q","K","A"].includes(r)?-1:0;
+const prov=document.getElementById('prov');
+Object.keys(PROVIDERS).forEach(k=>{{const o=document.createElement('option');o.textContent=k;prov.appendChild(o);}});
+prov.onchange=()=>{{rules=PROVIDERS[prov.value];seen=[];player=[];dealer=[];render();}};
+const pad=document.getElementById('pad');
+RANKS.forEach(r=>{{const b=document.createElement('button');b.textContent=r;
+ b.onclick=()=>add(r);pad.appendChild(b);}});
+function zone(){{if(otherNext)return"other";if(player.length<2)return"player";
+ if(dealer.length<1)return"dealer";return"player";}}
+function add(r){{const z=zone();seen.push({{r,z}});if(z==="player")player.push(r);
+ else if(z==="dealer")dealer.push(r);otherNext=false;render();}}
+document.getElementById('other').onclick=()=>{{otherNext=true;render();}};
+document.getElementById('undo').onclick=()=>{{const last=seen.pop();if(!last)return;
+ if(last.z==="player")player.pop();else if(last.z==="dealer")dealer.pop();render();}};
+document.getElementById('clear').onclick=()=>{{player=[];dealer=[];otherNext=false;render();}};
+document.getElementById('shoe').onclick=()=>{{seen=[];player=[];dealer=[];otherNext=false;render();}};
+function hand(cards){{let t=cards.reduce((a,r)=>a+val(r),0),aces=cards.filter(r=>r==="A").length;
+ while(t>21&&aces){{t-=10;aces--;}}return{{t,soft:aces>0&&t<=21}};}}
+function advise(){{
+ if(player.length<2||dealer.length<1)return["TAP YOUR CARDS","Your 2 cards, then dealer card."];
+ const d=val(dealer[0]),h=hand(player),pair=player.length===2&&val(player[0])===val(player[1]);
+ if(h.t>21)return["BUST","Hand over."];
+ if(h.t===21)return["STAND","21."];
+ if(dealer[0]==="A"&&tc()>=3)return["INSURANCE OK","True count +3 or higher. Then play the hand."];
+ if(pair){{const p=val(player[0]);
+  if(p===11||p===8)return["SPLIT","Always split Aces and 8s."];
+  if(p===10||p===5)return h.t===20?["STAND","Never split 10s."]:["DOUBLE","Never split 5s - double 10."];
+  if(p===4)return rules.das&&d>=5&&d<=6?["SPLIT","4s vs 5-6 with DAS."]:["HIT","No DAS split."];
+  if(p===2||p===3||p===7)return d<=7?["SPLIT","Small pair vs weak dealer."]:["HIT","Dealer too strong."];
+  if(p===6)return d<=6?["SPLIT","6s vs weak dealer."]:["HIT","Dealer too strong."];
+  if(p===9)return[7,10,11].includes(d)?["STAND","9s stand vs 7/10/A."]:["SPLIT","9s vs 2-6,8,9."];}}
+ if(rules.surr&&player.length===2&&h.t===16&&d>=9)return["SURRENDER","16 vs 9/10/A, surrender offered."];
+ if(rules.surr&&player.length===2&&h.t===15&&d===10)return["SURRENDER","15 vs 10, surrender offered."];
+ if(h.soft){{
+  if(h.t>=20)return["STAND","Soft 20+."];
+  if(h.t===19)return(!rules.s17&&d===6)?["DOUBLE","Soft 19 vs 6, H17 game."]:["STAND","Soft 19."];
+  if(h.t===18)return d>=3&&d<=6?["DOUBLE","Soft 18 vs 3-6."]:d<=8?["STAND","Soft 18 vs 2/7/8."]:["HIT","Soft 18 vs 9/10/A."];
+  if(h.t===17)return d>=3&&d<=6?["DOUBLE","Soft 17 vs 3-6."]:["HIT","Soft 17."];
+  if(h.t===15||h.t===16)return d>=4&&d<=6?["DOUBLE","Soft 15/16 vs 4-6."]:["HIT","Soft hand, hit."];
+  return d>=5&&d<=6?["DOUBLE","Soft 13/14 vs 5-6."]:["HIT","Soft hand, hit."];}}
+ if(h.t>=17)return["STAND","Hard 17+."];
+ if(h.t>=13)return d<=6?["STAND","Stiff vs weak dealer."]:["HIT","Stiff vs strong dealer."];
+ if(h.t===12)return d>=4&&d<=6?["STAND","12 vs 4-6."]:["HIT","12 vs 2/3/7+."];
+ if(h.t===11)return["DOUBLE","11 always doubles."];
+ if(h.t===10)return d<=9?["DOUBLE","10 vs 2-9."]:["HIT","10 vs 10/A."];
+ if(h.t===9)return d>=3&&d<=6?["DOUBLE","9 vs 3-6."]:["HIT","9, hit."];
+ return["HIT","Low hand, hit."];}}
+function rc(){{return seen.reduce((a,x)=>a+hilo(x.r),0);}}
+function tc(){{const left=Math.max(.5,rules.decks-seen.length/52);return rc()/left;}}
+function render(){{
+ document.getElementById('pcards').textContent=player.join(" ")||"—";
+ document.getElementById('dcards').textContent=dealer.join(" ")||"—";
+ const h=hand(player);
+ document.getElementById('htot').textContent=player.length?("= "+h.t+(h.soft?" soft":"")):"";
+ const z=zone();
+ document.getElementById('next').textContent="Next card: "+(z==="dealer"?"DEALER'S":z==="other"?"OTHER PLAYER'S":"YOURS");
+ document.getElementById('count').textContent="RC "+rc()+" · TC "+tc().toFixed(1);
+ const[call,why]=advise();
+ document.getElementById('call').textContent=call;
+ document.getElementById('why').textContent=why+" Licensed to {watermark}";
+ const money=+document.getElementById('money').value||0,unit=+document.getElementById('unit').value||5;
+ const t=tc();let units=t>=5?8:t>=4?6:t>=3?4:t>=2?2:1;
+ const amt=Math.min(unit*units,money>0?money*.1:unit*units);
+ document.getElementById('bet').textContent=(units>1?"RAISE BET":"KEEP BET")+" · $"+amt.toFixed(0)
+   +(rules.pay==="6:5"?" · 6:5 table - house edge much worse":"");}}
+document.getElementById('money').oninput=render;document.getElementById('unit').oninput=render;
+document.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('copy',e=>e.preventDefault());
+async function heartbeat(){{try{{const r=await fetch('/v1/blackjack-licence/check');
+ if(!r.ok){{document.getElementById('call').textContent='SESSION LOCKED';
+  document.getElementById('why').textContent='Session expired or kicked by a new login. Re-activate at /blackjack/app.';
+  setTimeout(()=>location.reload(),2500);}}}}catch(e){{}}}}
+setInterval(heartbeat,60000);render();
+</script></body></html>"""
+
+@app.get("/blackjack/app", response_class=HTMLResponse, tags=["discovery"])
+async def blackjack_app(request: Request, session: str = Query("", description="Session token (prefer bj_session cookie)")):
+    """Gated Blackjack Coach app. Licence session required; no public link.
+
+    Without a live session this serves only the unlock page (no coach).
+    With one, it serves the coach watermarked to the buyer wallet.
+    """
+    token = session or request.headers.get("x-bj-session") or request.cookies.get("bj_session") or ""
+    _ch, rec = _bj_session_record(token)
+    if rec is None:
+        return HTMLResponse(_blackjack_unlock_html(), status_code=401)
+    resp = HTMLResponse(_blackjack_app_html(rec))
+    resp.headers["Cache-Control"] = "no-store, private"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resp
+
 @app.get("/human/check", response_class=HTMLResponse, tags=["discovery"])
 async def human_check(chain: str = Query("base", description="Chain: base, ethereum, bsc, or solana"),
                       address: str = Query(..., description="Token contract/mint address"),
@@ -6132,7 +6749,7 @@ async def robots_txt():
 @app.get("/sitemap.xml", tags=["discovery"])
 async def sitemap_xml():
     paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals", "/human/trade-ticket",
-             "/community", "/llms.txt", "/v1/sample",
+             "/community", "/llms.txt", "/v1/sample", "/blackjack",
              "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
     urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
     return Response(
