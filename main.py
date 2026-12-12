@@ -5567,6 +5567,30 @@ def _esc(v):
 def _money(v):
     return f"${v:,.2f}" if isinstance(v, (int, float)) else "n/a"
 
+
+# --- Ads / affiliates (env-configured; empty = house sponsor slot) ---
+# Set ONE network after signup+approval: AADS_AD_UNIT_ID, or
+# ADSENSE_CLIENT+ADSENSE_SLOT, or COINZILLA_ZONE_ID.
+# Affiliates: AFFILIATE_COINBASE_URL, AFFILIATE_BOOK_URL (owner referral links only).
+def _ad_slot():
+    aads=os.environ.get("AADS_AD_UNIT_ID","").strip()
+    if aads.isdigit():
+        return f'<div class="card"><p class="muted">Advertisement</p><iframe data-aa="{aads}" src="//acceptable.a-ads.com/{aads}" style="border:0;width:100%;height:90px"></iframe></div>'
+    client=os.environ.get("ADSENSE_CLIENT","").strip(); slot=os.environ.get("ADSENSE_SLOT","").strip()
+    if client.startswith("ca-pub-") and slot.isdigit():
+        return f'<div class="card"><p class="muted">Advertisement</p><script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={client}" crossorigin="anonymous"></script><ins class="adsbygoogle" style="display:block" data-ad-client="{client}" data-ad-slot="{slot}" data-ad-format="auto"></ins><script>(adsbygoogle=window.adsbygoogle||[]).push({{}});</script></div>'
+    cz=os.environ.get("COINZILLA_ZONE_ID","").strip()
+    if cz:
+        return f'<div class="card"><p class="muted">Advertisement</p><div data-zone="{_esc(cz)}"></div></div>'
+    links=""
+    for env,label in (("AFFILIATE_COINBASE_URL","Get USDC on Coinbase"),("AFFILIATE_BOOK_URL","Blackjack strategy books")):
+        u=os.environ.get(env,"").strip()
+        if u.startswith("https://"): links+=f'<p><a href="{_esc(u)}" rel="sponsored nofollow noopener" target="_blank">{label}</a> <span class="muted">(affiliate link — we may earn a commission)</span></p>'
+    return ('<div class="card"><h2>Sponsored</h2>'+links+
+      '<p><strong>Advertise here</strong> — reach blackjack players + crypto/agent visitors. '
+      'Direct sponsor slot, paid in USDC via x402 human-desk job: '
+      '<code>GET /v1/jobs/human-desk</code> or wishlist <code>/v1/wishlist</code>.</p></div>')
+
 def _landing_html(result_html="", chain="base", address="", wallet=""):
     remaining = max(0, FREE_SAMPLE_LIMIT - _free_samples_used)
     offers = [{"@type": "Offer", "name": name, "price": PRICES[path],
@@ -5673,6 +5697,7 @@ A2A card at <a href="/.well-known/agent-card.json">/.well-known/agent-card.json<
 catalog at <a href="/llms.txt">/llms.txt</a>, community page at
 <a href="/community">/community</a>, live counters at <a href="/v1/stats">/v1/stats</a>.</p></div>
 
+{_ad_slot()}
 <footer>Automated heuristic from public data. Not financial advice — always verify
 before trading. Revolution Agent API · <a href="/human">/human</a> ·
 <a href="/community">agents</a> · <a href="/llms.txt">llms.txt</a></footer>
@@ -6119,6 +6144,7 @@ contact via our PayAPI Market listing (search Revolution Agent API).</p>
 community at <a href="/community">/community</a>, MCP at <code>POST /mcp</code>
 (tool <code>blackjack_licence</code>), price menu at <a href="/v1/sample">/v1/sample</a>.</p></div>
 
+{_ad_slot()}
 <footer>Blackjack Coach Simulator · one buyer, one device · coach only, no online counting edge, no profit guaranteed ·
 <a href="/human">/human</a> · <a href="/community">agents</a> · <a href="/llms.txt">llms.txt</a></footer>
 </div></body></html>"""
