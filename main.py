@@ -5728,10 +5728,16 @@ async def human():
 #   screenshot or retype strategy tables. The gate stops casual link/code
 #   sharing; the watermark makes leaks attributable; sharing voids the
 #   licence (support/updates/session) per the sales terms.
-# - Persistence limit: records are in-memory (hashed at rest in-process)
-#   and reset on restart/deploy, like job/feedback state. A durable store
-#   is required before high-volume licence sales.
+# - Persistence: licence codes are HMAC-signed with the
+#   BLACKJACK_LICENCE_SECRET env var (set in Render, never in code/repo),
+#   so a paid code still verifies after a restart/deploy/sleep and its
+#   record is rebuilt on next activation. Device/session binding is
+#   in-memory: after a restart the first device to re-activate rebinds.
+#   That trades strict cross-restart device lock for never losing a
+#   $250 paid licence to a restart. Without the env secret, codes fall
+#   back to in-memory only (do not sell in that state).
 import hashlib as _hashlib
+import hmac as _hmac
 import secrets as _secrets
 from datetime import timedelta as _timedelta
 
@@ -5759,9 +5765,31 @@ def _bj_payer_wallet(request) -> str:
     except Exception:
         return ""
 
+def _bj_secret() -> str:
+    return os.environ.get("BLACKJACK_LICENCE_SECRET", "").strip()
+
+def _bj_sign(payload: str) -> str:
+    return _hmac.new(_bj_secret().encode(), payload.encode(),
+                     _hashlib.sha256).hexdigest()[:16].upper()
+
+def _bj_signed_valid(code: str) -> bool:
+    """True for a restart-proof signed code: BJ-<16 hex>-<16 hex HMAC>."""
+    if not _bj_secret():
+        return False
+    parts = (code or "").strip().upper().split("-")
+    if len(parts) != 3 or parts[0] != "BJ":
+        return False
+    payload, sig = parts[1], parts[2]
+    if len(payload) != 16 or len(sig) != 16:
+        return False
+    return _hmac.compare_digest(sig, _bj_sign(payload))
+
 def _issue_blackjack_licence(buyer_wallet: str = ""):
-    raw = _secrets.token_hex(8).upper()  # 64-bit code, shown once
-    code = f"BJ-{raw[:4]}-{raw[4:8]}-{raw[8:12]}-{raw[12:16]}"
+    payload = _secrets.token_hex(8).upper()  # 64-bit, shown once
+    if _bj_secret():
+        code = f"BJ-{payload}-{_bj_sign(payload)}"
+    else:  # no secret configured: legacy in-memory-only code
+        code = f"BJ-{payload[:4]}-{payload[4:8]}-{payload[8:12]}-{payload[12:16]}"
     _blackjack_licences[_bj_hash(code)] = {
         "issued_at": _dt.now(_tz.utc).isoformat(),
         "buyer_wallet": (buyer_wallet or "").strip(),
@@ -5772,7 +5800,19 @@ def _issue_blackjack_licence(buyer_wallet: str = ""):
     return code
 
 def _bj_record_for_code(code: str):
-    return _blackjack_licences.get(_bj_hash(code or ""))
+    code = (code or "").strip().upper()
+    rec = _blackjack_licences.get(_bj_hash(code))
+    if rec is None and _bj_signed_valid(code):
+        # Server restarted since issue: rebuild from the signed code so a
+        # paid licence is never lost. Device rebinds on this activation.
+        rec = {
+            "issued_at": None, "buyer_wallet": "",
+            "device_hash": None, "activated_at": None,
+            "session_hash": None, "session_expires_at": None,
+            "code_suffix": code[-4:], "restored_after_restart": True,
+        }
+        _blackjack_licences[_bj_hash(code)] = rec
+    return rec
 
 def _bj_session_record(token: str):
     """Return (code_hash, record) for a live session token, else (None, None)."""
@@ -5892,10 +5932,10 @@ async def blackjack_licence(request: Request):
                     "Agent API) - the owner reads listing contact mail. "
                     "The code is shown once in this paid response and stored "
                     "only as a hash; save it now."),
-        "persistence_note": ("Licence/session records are hashed and held "
-                             "in-memory; they reset on server restart/deploy. "
-                             "Keep your code + payment tx as proof for "
-                             "re-issue/support if that happens."),
+        "persistence_note": ("Your licence code is signed and keeps working "
+                             "after server restarts; re-activate on the same "
+                             "device to renew a session. Keep your code + "
+                             "payment tx as proof for support."),
         "disclaimer": ("Honest disclaimer: this is a basic-strategy/counting "
                        "coach and simulator only. Online live-dealer games "
                        "typically deal about half the shoe and RNG games "
@@ -6028,9 +6068,9 @@ screenshots-for-access, or the gated page ends support, updates and session acce
 <li>The gated app is <strong>watermarked with your wallet</strong>; leaks are attributable.</li>
 <li>Honest limit: no web page can be fully DRM'd — a determined buyer can
 screenshot strategy tables. The gate stops casual link/code sharing, which is
-what it is built for. Licence records are hashed and held in-memory; they
-reset on server restart/deploy, so keep your code + payment transaction as
-proof for re-issue/support.</li>
+what it is built for. Your licence code is signed and keeps working after
+server restarts (re-activate on the same device to renew a session); keep
+your code + payment transaction as proof for support.</li>
 </ul></div>
 
 <div class="card"><h2>What you get</h2>
