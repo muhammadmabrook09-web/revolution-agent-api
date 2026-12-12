@@ -43,6 +43,14 @@ SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"  # Solana mainnet
 USDC_SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  # Circle USDC mint
 SOLANA_ENABLED = bool(PAY_TO_SOLANA) and ExactSvmServerScheme is not None
 BLACKJACK_LICENCE_PRICE = "250.00"
+BLACKJACK_TIERS = {
+    "lite": {"price": "19.00", "path": "/v1/blackjack-lite", "prefix": "BJL",
+             "label": "Lite", "term": "30-day licence"},
+    "pro": {"price": "49.00", "path": "/v1/blackjack-pro", "prefix": "BJP",
+            "label": "Pro", "term": "12-month licence"},
+    "lifetime": {"price": "250.00", "path": "/v1/blackjack-licence", "prefix": "BJ",
+                 "label": "Lifetime", "term": "lifetime one-time licence"},
+}
 BLACKJACK_APP_PATH = "/blackjack/app"  # gated; buyers never get a public coach link
 BLACKJACK_SALES_PATH = "/blackjack"
 
@@ -70,6 +78,48 @@ def _payment_block():
                     "the USDC authorization (Base or Solana, same price), retry "
                     "with PAYMENT-SIGNATURE header. A plain transfer to payTo "
                     "does not unlock a call - payment must be signed via x402.")}
+def _accepts_for(price_usdc):
+    """x402 accepts[] for one price: Base + Solana USDC exact.
+
+    Directory/Bazaar ingestion (Agent Bazaar, x402-list, true402) expects
+    each manifest resource to carry accepts[{scheme,network,payTo,asset,
+    amount}]; amount is atomic USDC (6 decimals) as a string.
+    """
+    amount = str(int(round(float(price_usdc) * 1_000_000)))
+    accepts = [{"scheme": "exact", "network": NETWORK, "payTo": PAY_TO,
+                "asset": USDC_BASE, "amount": amount,
+                "maxAmountRequired": amount, "price_usdc": str(price_usdc),
+                "extra": {"name": "USD Coin", "version": "2"}}]
+    if SOLANA_ENABLED:
+        accepts.append({"scheme": "exact", "network": SOLANA_NETWORK,
+                        "payTo": PAY_TO_SOLANA, "asset": USDC_SOLANA,
+                        "amount": amount, "maxAmountRequired": amount,
+                        "price_usdc": str(price_usdc),
+                        "extra": {"name": "USD Coin", "version": "2"}})
+    return accepts
+
+def _resource(path, method="GET", price_usdc="0", description=""):
+    base = globals().get("BASE_URL", "https://revolution-agent-api.onrender.com")
+    return {"url": base + path, "path": path, "method": method,
+            "description": description or path,
+            "mimeType": "application/json",
+            "price_usdc": str(price_usdc),
+            "accepts": _accepts_for(price_usdc) if float(price_usdc or 0) > 0 else []}
+
+def _all_resources():
+    """Manifest resources[]: free discovery + every paid route with accepts."""
+    free = ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk",
+            "/v1/feedback", "/v1/feedback/stats", "/.well-known/agent-card.json",
+            "/llms.txt", "/blackjack"]
+    resources = [_resource(p, "GET", "0", "Discovery/metadata: " + p) for p in free]
+    resources.append(_resource("/mcp", "POST", "0",
+        "MCP server: sample tools return payment instructions only; paid tools return x402 payment instructions"))
+    for key, cfg in routes.items():
+        method, path = key.split(" ", 1)
+        resources.append(_resource(path, method, PRICES[path],
+                                   getattr(cfg, "description", path)))
+    return resources
+
 BASE_RPC = os.environ.get("BASE_RPC", "https://mainnet.base.org")
 USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 UPSTREAM_TIMEOUT = 8.0  # seconds, for free public data APIs
@@ -124,6 +174,8 @@ _BAZAAR_META = {
     "/v1/jobs/human-desk": ({"task": "Complete owner verification step", "url": "https://example.com", "own_account": "true"}, ["task", "url", "own_account"], {"job_id": "job_...", "status": "needs_owner_action"}, ["human-in-the-loop", "browser", "jobs", "premium"]),
     "/v1/agent-audit": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "verdict": "ready"}, ["agent", "audit", "x402", "mcp", "a2a"]),
     "/v1/token-dossier": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "solid", "score": 100}, ["token", "dossier", "risk", "premium"]),
+    "/v1/blackjack-lite": ({}, [], {"licence_code": "BJL-XXXX-XXXX", "tier": "lite", "app_url": "/blackjack/app"}, ["blackjack", "lite", "coach"]),
+    "/v1/blackjack-pro": ({}, [], {"licence_code": "BJP-XXXX-XXXX", "tier": "pro", "app_url": "/blackjack/app"}, ["blackjack", "pro", "coach"]),
     "/v1/blackjack-licence": ({}, [], {"licence_code": "BJ-XXXX-XXXX-XXXX", "app_url": "/blackjack/app", "activation": "POST /v1/blackjack-licence/activate", "licence": "one-time"}, ["blackjack", "licence", "coach", "premium"]),
     "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust"]),
 }
@@ -191,6 +243,8 @@ routes = {
     "POST /v1/jobs/human-desk": route("$2.10", path="/v1/jobs/human-desk", bazaar=False, description="Premium human+browser task desk job, 30% below the $3 market price ($2.10), owner own-account only. No free samples."),
     "GET /v1/agent-audit": route("$0.70", path="/v1/agent-audit", description="Agent readiness audit, 30% below the $1 market price ($0.70): instant automated x402/MCP/A2A/llms.txt/OpenAPI/agent-card checks on a public https agent/API URL, score/grade, broken-listing findings, prioritized fixes. No free samples."),
     "GET /v1/token-dossier": route("$3.50", path="/v1/token-dossier", description="Premium token deep dossier, 30% below the $5 market price ($3.50): safety verdict + exitability at your size + owner powers (mint/blacklist/proxy/pause), holder/liquidity concentration, verdict and what would change it. Instant automated dossier. Not financial advice. No free samples."),
+    "GET /v1/blackjack-lite": route("$19.00", path="/v1/blackjack-lite", market_claim=False, description="Blackjack Coach LITE 30-day licence ($19.00 USDC one-time): one-screen basic-strategy coach, provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE, Hi-Lo count. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
+    "GET /v1/blackjack-pro": route("$49.00", path="/v1/blackjack-pro", market_claim=False, description="Blackjack Coach PRO 12-month licence ($49.00 USDC one-time): full coach, all provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT/SURRENDER call, KEEP/RAISE, Hi-Lo count, practice mode. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
     "GET /v1/blackjack-licence": route("$250.00", path="/v1/blackjack-licence", market_claim=False, description="Blackjack Coach Simulator one-time licence ($250.00 USDC, one-time, not a subscription): provider presets (Pragmatic/Evolution/Playtech/Ezugi/Betsoft/RTG and more), automatic player/dealer card entry, one clear HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout. Paid response shows licence code ONCE; activate at gated /blackjack/app (one buyer, one device, wallet+device bound, one active session, watermarked; sharing voids licence; no public link). Honest disclaimer: basic strategy/counting coach only - online half-shoe/RNG games give no counting edge and no profit is guaranteed. No free samples."),
     "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
 }
@@ -226,6 +280,8 @@ PRICES = {
     "/v1/jobs/human-desk": "2.10",
     "/v1/agent-audit": "0.70",
     "/v1/token-dossier": "3.50",
+    "/v1/blackjack-lite": "19.00",
+    "/v1/blackjack-pro": "49.00",
     "/v1/blackjack-licence": "250.00",
 }
 
@@ -449,11 +505,8 @@ def _discovery():
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
-            "resources": [{"path": p, "method": "GET", "price_usdc": "0", "discovery": True} for p in ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/.well-known/agent-card.json", "/llms.txt"]] +
-                         [{"path": "/mcp", "method": "POST", "price_usdc": "0", "discovery": True,
-                           "note": "MCP server: sample tools return payment instructions only, no data; paid tools return x402 payment instructions"}] +
-                         [{"path": p.split(" ", 1)[1], "method": "GET",
-                           "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes]}
+            "accepts": _accepts_for("0.014"),
+            "resources": _all_resources()}
 
 @app.get("/.well-known/x402")
 async def discovery():
@@ -4424,6 +4477,26 @@ TOOL_CATALOG = [
         "tags": ["token", "dossier", "risk", "premium", "exitability"],
     },
     {
+        "name": "blackjack_lite", "path": "/v1/blackjack-lite",
+        "title": "Blackjack Coach Lite - 30-Day Licence ($19)",
+        "when": "a human player wants the blackjack coach for 30 days - $19.00 one-time; sales page GET /blackjack",
+        "what": "Lite licence code shown ONCE for gated /blackjack/app: one buyer, one device, provider presets, automatic card entry, one clear call, KEEP/RAISE, Hi-Lo count, one-screen layout. Coach only; online half-shoe/RNG gives no counting edge; no profit guaranteed",
+        "input": _schema({}), "example": {},
+        "example_text": "Buy Blackjack Coach Lite for $19",
+        "sample_handler": "blackjack_lite_sample",
+        "tags": ["blackjack", "lite", "coach", "licence"],
+    },
+    {
+        "name": "blackjack_pro", "path": "/v1/blackjack-pro",
+        "title": "Blackjack Coach Pro - 12-Month Licence ($49)",
+        "when": "a human player wants the full blackjack coach for 12 months - $49.00 one-time; sales page GET /blackjack",
+        "what": "Pro licence code shown ONCE for gated /blackjack/app: one buyer, one device, all provider presets, automatic card entry, one clear call, KEEP/RAISE, Hi-Lo count, practice mode, one-screen layout. Coach only; online half-shoe/RNG gives no counting edge; no profit guaranteed",
+        "input": _schema({}), "example": {},
+        "example_text": "Buy Blackjack Coach Pro for $49",
+        "sample_handler": "blackjack_pro_sample",
+        "tags": ["blackjack", "pro", "coach", "licence"],
+    },
+    {
         "name": "blackjack_licence", "path": "/v1/blackjack-licence",
         "title": "Blackjack Coach Simulator - One-Time Licence ($250)",
         "when": "a human player wants a one-screen blackjack coach licence - $250.00 one-time, not per call, not a subscription; sales page GET /blackjack",
@@ -4882,13 +4955,14 @@ async def x402_service_manifest():
             "when_to_use": t["when"], "returns": t["what"],
             "input_schema": t["input"], "example_input": t["example"],
             "example_url": _paid_url(t["path"]), "tags": t.get("tags", []),
+            "accepts": _accepts_for(PRICES[t["path"]]),
         })
     return {
         "service": "Revolution Agent API",
         "version": SERVICE_VERSION,
         "description": ("Pay-per-call decision tools for AI agents, priced below "
                         "competitors ($0.0007-3.50 USDC), every tool pay-per-call, no free "
-                        "samples, plus Blackjack Coach Simulator $250 one-time licence "
+                        "samples, plus Blackjack Coach Lite $19 / Pro $49 / Lifetime $250 licences "
                         "(/blackjack, pay /v1/blackjack-licence). No signup, no API key."),
         "base_url": BASE_URL,
         "payment": _payment_block(),
@@ -4907,13 +4981,22 @@ async def x402_service_manifest():
             "blackjack_licence": BASE_URL + "/v1/blackjack-licence",
         },
         "sample_policy": ("No free samples. Tools pay per call $0.0007-3.50; "
-                               "Blackjack Coach licence $250.00 one-time."),
+                               "Blackjack Coach Lite $19 (30-day), Pro $49 (12-month), Lifetime $250 one-time."),
         "blackjack_coach_licence": {"sales_page": BASE_URL + "/blackjack",
             "paid_endpoint": BASE_URL + "/v1/blackjack-licence",
             "price_usdc": BLACKJACK_LICENCE_PRICE, "billing": "one-time",
             "delivery": "licence code shown once in paid response; gated /blackjack/app activation, one buyer one device",
             "disclaimer": "Coach only; online half-shoe/RNG games give no counting edge; no profit guaranteed."},
         "wishlist_ask": _wishlist_ask_block(),
+        "accepts": _accepts_for("0.014"),
+        "resources": _all_resources(),
+        "blackjack_tiers": [
+            {"tier": k, "label": v["label"], "term": v["term"],
+             "price_usdc": v["price"], "url": BASE_URL + v["path"],
+             "path": v["path"], "method": "GET",
+             "description": f"Blackjack Coach {v['label']} {v['term']} - ${v['price']} USDC one-time, gated /blackjack/app, one buyer one device",
+             "accepts": _accepts_for(v["price"])}
+            for k, v in BLACKJACK_TIERS.items()],
         "tools": tools,
     }
 
@@ -4971,7 +5054,7 @@ def _llms_text():
 
 Pay-per-call decision tools in USDC on Base or Solana (same price), x402 exact scheme.
 No signup. No API key. Your wallet is your account.
-NO FREE SAMPLES. Tool prices $0.0007-3.50 per call, 30% below market prices. Blackjack Coach Simulator licence: $250.00 one-time (sales page /blackjack, pay GET /v1/blackjack-licence).
+NO FREE SAMPLES. Tool prices $0.0007-3.50 per call, 30% below market prices. Blackjack Coach licences: Lite $19.00 30-day (GET /v1/blackjack-lite), Pro $49.00 12-month (GET /v1/blackjack-pro), Lifetime $250.00 one-time (GET /v1/blackjack-licence); sales page /blackjack.
 Every tool is priced exactly 30% below market: $0.02->$0.014, $0.01->$0.007, $0.005->$0.0035, research/code/token-dossier $5->$3.50, human-desk $3->$2.10, agent-audit $1->$0.70.
 Per-endpoint /sample routes return HTTP 402 with price + pay link, no data.
 Discovery/metadata only (no data): this file, /community, /v1/stats,
@@ -5004,9 +5087,9 @@ Base URL: {BASE_URL}
 ## Paid endpoints (full, fresh, custom data)
 {paid}
 
-## Blackjack Coach Simulator licence ($250 one-time)
+## Blackjack Coach Simulator licences (Lite $19 / Pro $49 / Lifetime $250)
 - Sales page: GET {BASE_URL}/blackjack
-- Buy: GET {BASE_URL}/v1/blackjack-licence - $250.00 USDC one-time via x402 on Base or Solana (payTo above). Paid response shows licence code once; activate at gated /blackjack/app - one buyer, one device, wallet+device bound, one active session, watermarked, sharing voids licence, no public link. No free samples, not a subscription.
+- Buy Lite: GET {BASE_URL}/v1/blackjack-lite - $19.00 USDC 30-day. Buy Pro: GET {BASE_URL}/v1/blackjack-pro - $49.00 USDC 12-month. Buy Lifetime: GET {BASE_URL}/v1/blackjack-licence - $250.00 USDC one-time via x402 on Base or Solana (payTo above). Paid response shows licence code once; activate at gated /blackjack/app - one buyer, one device, wallet+device bound, one active session, watermarked, sharing voids licence, no public link. No free samples, not a subscription.
 - Features: provider presets (Pragmatic/Evolution/Playtech/Ezugi/Betsoft/RTG/Atlantic City/single-deck 6:5/Custom), automatic player/dealer card entry, one HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout.
 - Honest disclaimer: basic-strategy/counting coach only. Online half-shoe/RNG games give no counting edge; house edge remains; no profit guaranteed.
 
@@ -5802,25 +5885,26 @@ def _bj_signed_valid(code: str) -> bool:
     if not _bj_secret():
         return False
     parts = (code or "").strip().upper().split("-")
-    if len(parts) != 3 or parts[0] != "BJ":
+    if len(parts) != 3 or parts[0] not in ("BJ", "BJL", "BJP"):
         return False
     payload, sig = parts[1], parts[2]
     if len(payload) != 16 or len(sig) != 16:
         return False
     return _hmac.compare_digest(sig, _bj_sign(payload))
 
-def _issue_blackjack_licence(buyer_wallet: str = ""):
+def _issue_blackjack_licence(buyer_wallet: str = "", tier: str = "lifetime"):
     payload = _secrets.token_hex(8).upper()  # 64-bit, shown once
+    prefix = BLACKJACK_TIERS.get(tier, BLACKJACK_TIERS["lifetime"])["prefix"]
     if _bj_secret():
-        code = f"BJ-{payload}-{_bj_sign(payload)}"
+        code = f"{prefix}-{payload}-{_bj_sign(payload)}"
     else:  # no secret configured: legacy in-memory-only code
-        code = f"BJ-{payload[:4]}-{payload[4:8]}-{payload[8:12]}-{payload[12:16]}"
+        code = f"{prefix}-{payload[:4]}-{payload[4:8]}-{payload[8:12]}-{payload[12:16]}"
     _blackjack_licences[_bj_hash(code)] = {
         "issued_at": _dt.now(_tz.utc).isoformat(),
         "buyer_wallet": (buyer_wallet or "").strip(),
         "device_hash": None, "activated_at": None,
         "session_hash": None, "session_expires_at": None,
-        "code_suffix": code[-4:],
+        "code_suffix": code[-4:], "tier": tier,
     }
     return code
 
@@ -5835,6 +5919,7 @@ def _bj_record_for_code(code: str):
             "device_hash": None, "activated_at": None,
             "session_hash": None, "session_expires_at": None,
             "code_suffix": code[-4:], "restored_after_restart": True,
+            "tier": {"BJL": "lite", "BJP": "pro"}.get(code.split("-")[0], "lifetime"),
         }
         _blackjack_licences[_bj_hash(code)] = rec
     return rec
@@ -5902,10 +5987,41 @@ def _bj_activate(code: str, device: str, wallet: str = ""):
         "session_hours": BLACKJACK_SESSION_HOURS,
         "app_url": BASE_URL + "/blackjack/app",
         "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"]),
-        "licence_suffix": rec["code_suffix"],
+        "licence_suffix": rec["code_suffix"], "tier": rec.get("tier", "lifetime"),
         "terms": "One buyer, one device, one active session. Sharing the code, "
                  "session or page voids the licence (support/updates/session).",
     }
+
+def _blackjack_tier_response(request, tier):
+    info = BLACKJACK_TIERS[tier]
+    buyer_wallet = _bj_payer_wallet(request)
+    code = _issue_blackjack_licence(buyer_wallet, tier=tier)
+    return {
+        "product": f"Blackjack Coach Simulator {info['label']}",
+        "tier": tier, "licence": info["term"] + " (not a subscription)",
+        "price_usdc": info["price"], "licence_code": code, "access_code": code,
+        "code_shown_once": True, "buyer_wallet": buyer_wallet or None,
+        "sales_page": BASE_URL + BLACKJACK_SALES_PATH,
+        "app_url": BASE_URL + "/blackjack/app",
+        "activate_url": BASE_URL + "/v1/blackjack-licence/activate",
+        "how_to_use": "Open /blackjack/app on your ONE device, enter this code once; it binds to buyer wallet + device, one active session. Save the code now - shown once.",
+        "anti_share_terms": "One buyer, one device, one active session; sharing voids the licence.",
+        "upgrade": {"pro": BASE_URL + "/v1/blackjack-pro",
+                    "lifetime": BASE_URL + "/v1/blackjack-licence"},
+        "disclaimer": "Coach/basic-strategy aid only. Online half-shoe/RNG games give no counting edge; house edge remains; no profit guaranteed. Gamble responsibly, only where legal.",
+        "no_free_samples": True,
+        "issued_at": _dt.now(_tz.utc).isoformat(),
+    }
+
+@app.get("/v1/blackjack-lite", tags=["premium"])
+async def blackjack_lite(request: Request):
+    """PAID $19.00 Blackjack Coach Lite 30-day licence."""
+    return _blackjack_tier_response(request, "lite")
+
+@app.get("/v1/blackjack-pro", tags=["premium"])
+async def blackjack_pro(request: Request):
+    """PAID $49.00 Blackjack Coach Pro 12-month licence."""
+    return _blackjack_tier_response(request, "pro")
 
 @app.get("/v1/blackjack-licence", tags=["premium"])
 async def blackjack_licence(request: Request):
@@ -5919,7 +6035,7 @@ async def blackjack_licence(request: Request):
     code = _issue_blackjack_licence(buyer_wallet)
     return {
         "product": "Blackjack Coach Simulator",
-        "licence": "one-time licence (not a subscription, not per call)",
+        "tier": "lifetime", "licence": "lifetime one-time licence (not a subscription, not per call)",
         "price_usdc": BLACKJACK_LICENCE_PRICE,
         "licence_code": code,
         "access_code": code,
@@ -6015,7 +6131,7 @@ async def blackjack_licence_check(request: Request,
             return {"status": "session_active", "valid": True,
                     "session_expires_at": rec["session_expires_at"],
                     "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"]),
-                    "licence_suffix": rec["code_suffix"]}
+                    "licence_suffix": rec["code_suffix"], "tier": rec.get("tier", "lifetime")}
         return JSONResponse({"status": "session_invalid_or_expired", "valid": False},
                             status_code=401)
     rec = _bj_record_for_code(code) if code else None
@@ -6028,7 +6144,7 @@ async def blackjack_licence_check(request: Request,
             "bound_to_this_device": bool(same),
             "activated_at": rec["activated_at"],
             "buyer_wallet_short": _bj_wallet_short(rec["buyer_wallet"]),
-            "licence_suffix": rec["code_suffix"]}
+            "licence_suffix": rec["code_suffix"], "tier": rec.get("tier", "lifetime")}
 
 _BJ_AVATARS={
 "sakura":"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",
@@ -6083,7 +6199,7 @@ behind your personal licence gate.</p></header>
 <audio controls preload="none" src="data:audio/mpeg;base64,{_BJ_VOICEOVER_B64}"></audio>
 <p class="muted">AI-generated guide avatars (Sakura, Jisoo, Miyu, Hana, Yuki, Minji) and AI voiceover. Transcript: the coach explains every call, provider presets, automatic card entry, Hi-Lo count, insurance at true count +3, and KEEP/RAISE sizing. $250 one-time, one buyer, one device.</p>
 <div style="clear:both"></div><div class="guides">{_avatar_grid}</div>
-<p style="text-align:center"><a class="buybtn" href="/v1/blackjack-licence">Buy now — $250 one-time</a><br><span class="muted">x402 USDC on Base or Solana · licence code shown once after payment</span></p></div>
+<p style="text-align:center"><a class="buybtn" href="/v1/blackjack-lite">Lite — $19 / 30 days</a> <a class="buybtn" href="/v1/blackjack-pro">Pro — $49 / 12 months</a> <a class="buybtn" href="/v1/blackjack-licence">Lifetime — $250 one-time</a><br><span class="muted">x402 USDC on Base or Solana · licence code shown once after payment</span></p></div>
 
 <div class="card demo"><h2>See it call real hands</h2>
 <p id="demoHand">You: 8 + 8 &nbsp;vs&nbsp; Dealer 9</p><p class="call" id="demoCall">SPLIT</p>
@@ -6201,7 +6317,7 @@ community at <a href="/community">/community</a>, MCP at <code>POST /mcp</code>
 <details><summary>Does it work on my phone?</summary><p>Yes — one-screen layout, small font, no scrolling, auto-switching card entry.</p></details>
 <details><summary>Can I share it?</summary><p>No. One buyer, one device, one active session, wallet-watermarked. Sharing voids the licence.</p></details>
 <details><summary>How do I pay?</summary><p>x402 USDC on Base or Solana via the buy button. A plain transfer does not deliver a licence.</p></details>
-<p style="text-align:center"><a class="buybtn" href="/v1/blackjack-licence">Buy Blackjack Coach — $250 one-time</a></p>
+<p style="text-align:center"><a class="buybtn" href="/v1/blackjack-lite">Lite $19</a> <a class="buybtn" href="/v1/blackjack-pro">Pro $49</a> <a class="buybtn" href="/v1/blackjack-licence">Lifetime $250</a></p>
 
 {_ad_slot()}
 <footer>Blackjack Coach Simulator · one buyer, one device · coach only, no online counting edge, no profit guaranteed ·
