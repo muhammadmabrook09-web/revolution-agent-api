@@ -360,7 +360,7 @@ routes = {
     "GET /v1/sanctions-check": route("$0.007", path="/v1/sanctions-check", description="OFAC sanctions check 30% below the $0.01 market price ($0.007): name and/or wallet address matched against the public OFAC SDN list (cached), exact/fuzzy matching, clear/hit/review verdict with matched entries. Screening aid only, not legal advice. No free samples."),
     "GET /v1/utility": route("$0.0025", path="/v1/utility", market_claim=False, description="Utility bundle HALF the $0.005 top-seller utility price ($0.0025): ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
     "GET /v1/text-verdict": route("$0.0035", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
-    "GET /v1/model-quote": route("$0.0007", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
+    "GET /v1/model-quote": route("$0.001", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
     "GET /v1/lp-verdict": route("$0.014", path="/v1/lp-verdict", description="LP pool score + carry verdict: top pool liquidity, volume/liquidity, estimated fee carry APY, pool age, buy/sell flow, DefiLlama yield match, 0-100 score, enter/caution/avoid. Chains: base, ethereum, bsc, solana. No free samples."),
     "GET /v1/jobs/research": route("$3.50", path="/v1/jobs/research", description="Premium async source-cited research brief job, 30% below the $5 market price ($3.50): topic + up to 3 items, every figure source-cited, honest 60-minute delivery, returns job_id + capability token to poll /v1/jobs/{id}. Refused before payment if out of scope. No free samples."),
     "POST /v1/jobs/research": route("$3.50", path="/v1/jobs/research", bazaar=False, description="Premium async source-cited research brief job, 30% below the $5 market price ($3.50). No free samples."),
@@ -421,7 +421,7 @@ PRICES = {
     "/v1/sanctions-check": "0.007",
     "/v1/utility": "0.0025",
     "/v1/text-verdict": "0.0035",
-    "/v1/model-quote": "0.0007",
+    "/v1/model-quote": "0.001",
     "/v1/lp-verdict": "0.014",
     "/v1/jobs/research": "3.50",
     "/v1/jobs/code-review": "3.50",
@@ -8539,7 +8539,16 @@ async def weather(city: str = Query("Toronto"), lat: float = Query(None), lon: f
         cur=d.get("current",{}); daily=d.get("daily",{})
         days=[{"date":daily["time"][i],"high_c":daily["temperature_2m_max"][i],"low_c":daily["temperature_2m_min"][i],"rain_chance_pct":daily["precipitation_probability_max"][i],"condition":_WMO.get(daily["weather_code"][i],"unknown")} for i in range(len(daily.get("time",[])))]
         return {"place":name,"lat":lat,"lon":lon,"temp_c":cur.get("temperature_2m"),"feels_like_c":cur.get("apparent_temperature"),"humidity_pct":cur.get("relative_humidity_2m"),"wind_kmh":cur.get("wind_speed_10m"),"condition":_WMO.get(cur.get("weather_code"),"unknown"),"forecast_3d":days,"source":"Open-Meteo public data","price_note":"$0.0025 - half the $0.005 median weather price"}
-    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+    except Exception as e:
+        # Open-Meteo 429 fallback: wttr.in public JSON
+        try:
+            async with httpx.AsyncClient(timeout=8) as c:
+                w=await c.get(f"https://wttr.in/{city}?format=j1"); w.raise_for_status(); wd=w.json()
+            cur=(wd.get("current_condition") or [{}])[0]
+            days=[{"date":d.get("date"),"high_c":float(d["maxtempC"]),"low_c":float(d["mintempC"]),"rain_chance_pct":None,"condition":((d.get("hourly") or [{}])[4].get("weatherDesc") or [{}])[0].get("value","unknown")} for d in (wd.get("weather") or [])[:3]]
+            return {"place":city,"lat":lat,"lon":lon,"temp_c":float(cur["temp_C"]),"feels_like_c":float(cur["FeelsLikeC"]),"humidity_pct":float(cur["humidity"]),"wind_kmh":float(cur["windspeedKmph"]),"condition":(cur.get("weatherDesc") or [{}])[0].get("value","unknown"),"forecast_3d":days,"source":"wttr.in public data (Open-Meteo rate-limited)","price_note":"$0.0025 - half the $0.005 median weather price"}
+        except Exception:
+            return JSONResponse(status_code=502,content={"error":str(e)[:160]})
 @app.get("/v1/tx-receipt")
 async def tx_receipt(tx: str = Query(...)):
     err=_validate_tx_params({"tx":tx})
@@ -8575,7 +8584,7 @@ async def web_read(url: str = Query(...)):
 # are the real handler outputs, gathered concurrently; a failing tool
 # is reported per-section, not fatal unless all fail.
 _BUNDLE_ALL_TOOLS = [
-    ("/v1/model-quote", "0.0007"), ("/v1/weather", "0.0025"),
+    ("/v1/model-quote", "0.001"), ("/v1/weather", "0.0025"),
     ("/v1/tx-receipt", "0.0025"), ("/v1/web-read", "0.0025"),
     ("/v1/utility", "0.0025"), ("/v1/crypto-price", "0.0035"),
     ("/v1/base-gas", "0.0035"), ("/v1/x402-preflight", "0.0035"),
