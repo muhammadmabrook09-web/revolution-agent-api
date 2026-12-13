@@ -245,7 +245,7 @@ routes = {
     "GET /v1/token-dossier": route("$3.50", path="/v1/token-dossier", description="Premium token deep dossier, 30% below the $5 market price ($3.50): safety verdict + exitability at your size + owner powers (mint/blacklist/proxy/pause), holder/liquidity concentration, verdict and what would change it. Instant automated dossier. Not financial advice. No free samples."),
     "GET /v1/blackjack-lite": route("$19.00", path="/v1/blackjack-lite", market_claim=False, description="Blackjack Coach LITE 30-day licence ($19.00 USDC one-time): one-screen basic-strategy coach, provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE, Hi-Lo count. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
     "GET /v1/blackjack-pro": route("$49.00", path="/v1/blackjack-pro", market_claim=False, description="Blackjack Coach PRO 12-month licence ($49.00 USDC one-time): full coach, all provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT/SURRENDER call, KEEP/RAISE, Hi-Lo count, practice mode. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
-    "GET /v1/blackjack-licence": route("$250.00", path="/v1/blackjack-licence", market_claim=False, description="Blackjack Coach Simulator one-time licence ($250.00 USDC, one-time, not a subscription): provider presets (Pragmatic/Evolution/Playtech/Ezugi/Betsoft/RTG and more), automatic player/dealer card entry, one clear HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE bet guidance, Hi-Lo count, one-screen phone layout. Paid response shows licence code ONCE; activate at gated /blackjack/app (one buyer, one device, wallet+device bound, one active session, watermarked; sharing voids licence; no public link). Honest disclaimer: basic strategy/counting coach only - online half-shoe/RNG games give no counting edge and no profit is guaranteed. No free samples."),
+    "GET /v1/blackjack-licence": route("$250.00", path="/v1/blackjack-licence", market_claim=False, description="Blackjack Coach Simulator lifetime licence ($250 USDC one-time): provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE, Hi-Lo count, one-screen phone layout. Licence code shown once; gated /blackjack/app, one buyer one device, watermarked. Coach only: online RNG/half-shoe gives no counting edge, no profit guaranteed. No free samples."),
     "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
 }
 
@@ -375,6 +375,75 @@ def _payment_required_payload(paid_path, base):
                            "Retry with PAYMENT-SIGNATURE header for the full fresh result."],
             "price_menu": base + "/v1/sample"}
 
+
+# Pre-payment validators for the original tools (2026-12-13 conversion fix):
+# a buyer must never pay then get a 400 for malformed/missing params.
+# Bare GET (no meaningful params) still returns 402 for directory crawlers.
+def _v_num(q, k, lo=None, hi=None, required=False):
+    if k not in q or q.get(k) in (None, ""):
+        return f"{k} is required" if required else None
+    try:
+        v = float(q[k])
+    except Exception:
+        return f"{k} must be a number"
+    if lo is not None and v < lo:
+        return f"{k} must be >= {lo}"
+    if hi is not None and v > hi:
+        return f"{k} must be <= {hi}"
+    return None
+
+def _v_addr(q, required=True):
+    a = str(q.get("address") or "").strip()
+    if not a:
+        return "address is required (token/wallet address)" if required else None
+    chain = str(q.get("chain") or "base").strip().lower()
+    if chain not in ("base", "ethereum", "bsc", "solana"):
+        return "chain must be base, ethereum, bsc or solana"
+    if chain == "solana":
+        return None if 32 <= len(a) <= 44 else "address must be a Solana mint (32-44 chars)"
+    return None if re.fullmatch(r"0x[0-9a-fA-F]{40}", a) else "address must be a 0x EVM address (42 chars)"
+
+def _validate_token_verdict_params(q):
+    return _v_addr(q)
+def _validate_scam_shield_params(q):
+    return _v_addr(q)
+def _validate_wallet_balance_params(q):
+    a = str(q.get("address") or "").strip()
+    if not a:
+        return "address is required (0x EVM wallet)"
+    return None if re.fullmatch(r"0x[0-9a-fA-F]{40}", a) else "address must be a 0x EVM address (42 chars)"
+def _validate_crypto_price_params(q):
+    sym = str(q.get("symbol") or "BTC").strip()
+    return None if re.fullmatch(r"[A-Za-z0-9]{2,15}", sym) else "symbol must be 2-15 letters/digits, e.g. BTC"
+def _validate_bundle_params(q):
+    return _validate_crypto_price_params(q) or (_v_addr(q, required=False) if q.get("address") else None)
+def _validate_base_gas_params(q):
+    return None if str(q.get("chain") or "base").strip().lower() == "base" else "only chain=base is supported"
+def _validate_market_scan_params(q):
+    return _validate_base_gas_params(q)
+def _validate_tax_loss_params(q):
+    return (_validate_crypto_price_params(q)
+            or _v_num(q, "buy_price", lo=0.0000001, required=True)
+            or _v_num(q, "amount", lo=0.0000001, required=True)
+            or _v_num(q, "other_gains") or _v_num(q, "bracket", lo=0, hi=100))
+def _validate_gift_planner_params(q):
+    if str(q.get("recipient") or "beginner").strip().lower() not in ("beginner", "cautious", "parent", "teen", "trader"):
+        return "recipient must be beginner, cautious, parent, teen or trader"
+    return _v_num(q, "budget", lo=0.01, hi=1000000)
+def _validate_mining_estimate_params(q):
+    return _v_num(q, "khs", lo=0, hi=1000000) or _v_num(q, "watts", lo=0, hi=100000)
+def _validate_bandwidth_stack_params(q):
+    return None if str(q.get("device") or "laptop").strip().lower() in ("laptop", "phone", "both") else "device must be laptop, phone or both"
+def _validate_faucet_rotation_params(q):
+    tz = str(q.get("timezone") or "America/Toronto")
+    return None if re.fullmatch(r"[A-Za-z_]+(/[A-Za-z_\-]+)+|UTC", tz) else "timezone must be an IANA name, e.g. America/Toronto"
+def _validate_trade_ticket_params(q):
+    if str(q.get("direction") or "long").strip().lower() not in ("long", "short"):
+        return "direction must be long or short"
+    return (_v_num(q, "entry", lo=0.0000001) or _v_num(q, "stop", lo=0.0000001)
+            or _v_num(q, "target", lo=0.0000001) or _v_num(q, "account_usd", lo=0.01)
+            or _v_num(q, "risk_pct", lo=0.01, hi=100))
+
 @app.middleware("http")
 async def x402_mw(request: Request, call_next):
     # NO FREE STUFF (owner policy): per-endpoint /sample routes and human
@@ -427,7 +496,20 @@ async def x402_mw(request: Request, call_next):
             return response
     # Pre-payment validation for exitability / pre-sign: never take a
     # payment for a request that will 400 on invalid inputs.
-    _validators = {"/v1/token-exitability": "_validate_exitability_params",
+    _validators = {"/v1/token-verdict": "_validate_token_verdict_params",
+                   "/v1/scam-shield": "_validate_scam_shield_params",
+                   "/v1/wallet-balance": "_validate_wallet_balance_params",
+                   "/v1/crypto-price": "_validate_crypto_price_params",
+                   "/v1/bundle": "_validate_bundle_params",
+                   "/v1/base-gas": "_validate_base_gas_params",
+                   "/v1/market-scan": "_validate_market_scan_params",
+                   "/v1/tax-loss": "_validate_tax_loss_params",
+                   "/v1/gift-planner": "_validate_gift_planner_params",
+                   "/v1/mining-estimate": "_validate_mining_estimate_params",
+                   "/v1/bandwidth-stack": "_validate_bandwidth_stack_params",
+                   "/v1/faucet-rotation": "_validate_faucet_rotation_params",
+                   "/v1/trade-ticket": "_validate_trade_ticket_params",
+                   "/v1/token-exitability": "_validate_exitability_params",
                    "/v1/pre-sign-check": "_validate_pre_sign_params",
                    "/v1/hyperliquid-scan": "_validate_hyperliquid_params",
                    "/v1/polymarket-edge": "_validate_polymarket_params",
@@ -456,7 +538,8 @@ async def x402_mw(request: Request, call_next):
         except Exception:
             pass
     if _meaningful and request.url.path in _validators and _validators[request.url.path] in globals():
-        _err = globals()[_validators[request.url.path]](dict(request.query_params))
+        _merged = dict(request.query_params); _merged.update(_meaningful)
+        _err = globals()[_validators[request.url.path]](_merged)
         if _err:
             response = JSONResponse(status_code=400, content={"error": _err})
             _record(request, response)

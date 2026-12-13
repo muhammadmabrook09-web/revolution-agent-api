@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "description": "x402 tools for agents: token verdicts, market scans, prices. Free samples, then USDC on Base.",
+  "description": "x402 tools for agents: token verdicts, market scans, prices. Pay-per-call USDC on Base or Solana, no free samples.",
   "name": "io.github.muhammadmabrook09-web/revolution-agent-api",
   "remotes": [
     {
