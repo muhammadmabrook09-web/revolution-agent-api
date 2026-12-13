@@ -6090,7 +6090,7 @@ def _custom_openapi():
     for path, ops in schema.get("paths", {}).items():
         for _method, op in ops.items():
             if path in PRICES:
-                t = by_path[path]
+                t = by_path.get(path) or {"path": path, "title": path.rsplit("/",1)[-1].replace("-"," ").title(), "example": {}, "when": "you need this result", "what": "the full JSON result"}
                 op["tags"] = ["premium" if float(PRICES[path]) >= 0.014 else "paid"]
                 op["summary"] = f"{t['title']} - {PRICES[path]} USDC (no free samples)"
                 op["description"] = _paid_description(t)
