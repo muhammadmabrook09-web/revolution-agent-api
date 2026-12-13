@@ -5,7 +5,9 @@ CDP_API_KEY_ID/CDP_API_KEY_SECRET are set in the environment (so
 settlements can be indexed by CDP Bazaar/Agentic.Market), with the
 PayAI facilitator kept as fallback. Funds go directly to PAY_TO (mabrook's
 Coinbase USDC address on Base) or PAY_TO_SOLANA (his Coinbase USDC
-address on Solana), buyer's choice. This server holds no private key.
+address on Solana when ATA creation is facilitator-sponsored, else the
+agent reserve wallet whose USDC ATA already exists), buyer's choice.
+This server holds no private key.
 """
 import asyncio
 import base64
@@ -39,8 +41,25 @@ PAY_TO = os.environ.get("PAY_TO", "0xdC7c963bBBC2147a171BC6bdc04083eA7Beec2C7")
 NETWORK = "eip155:8453"  # Base mainnet, CAIP-2 (required by x402 SDK v2)
 # Second payment option: USDC on Solana (owner-confirmed Coinbase address).
 # Set PAY_TO_SOLANA="" to disable and serve Base-only terms.
-PAY_TO_SOLANA = os.environ.get(
-    "PAY_TO_SOLANA", "2pP9ZGfvqhTHyrrVSj5A8BJrrGJ1d22TYGM955B988z5").strip()
+# The owner's Solana USDC associated token account (ATA) does not exist yet
+# and neither wallet holds SOL for the ~0.002 SOL ATA rent, so a plain
+# Solana settlement to the owner address fails facilitator verification.
+# _build_facilitators() therefore checks whether the primary facilitator
+# advertises ataCreationSponsored for Solana exact:
+#   sponsored     -> keep owner payTo, mark accepts ataCreationRequired so
+#                    the buyer's x402 client adds a CreateIdempotent ATA
+#                    instruction funded by the facilitator fee payer;
+#   not sponsored -> effective Solana payTo becomes the agent reserve
+#                    wallet below, whose USDC ATA already exists (funded
+#                    2026-12-13), so Solana settlements succeed with no SOL
+#                    anywhere and proceeds stay in the agent reserve.
+# An explicit PAY_TO_SOLANA env var always wins over this fallback.
+PAY_TO_SOLANA_OWNER = "2pP9ZGfvqhTHyrrVSj5A8BJrrGJ1d22TYGM955B988z5"
+AGENT_SOLANA_WALLET = "6C8qo2hQgUJJdLyDkbANgMpgStfbie8wqx4t71dnRvyL"
+_PAY_TO_SOLANA_ENV = os.environ.get("PAY_TO_SOLANA")
+PAY_TO_SOLANA = (_PAY_TO_SOLANA_ENV.strip()
+                 if _PAY_TO_SOLANA_ENV is not None else PAY_TO_SOLANA_OWNER)
+SOLANA_ATA_CREATION_SPONSORED = False
 SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"  # Solana mainnet
 USDC_SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  # Circle USDC mint
 SOLANA_ENABLED = bool(PAY_TO_SOLANA) and ExactSvmServerScheme is not None
@@ -104,7 +123,10 @@ def _accepts_for(price_usdc):
                         "payTo": PAY_TO_SOLANA, "asset": USDC_SOLANA,
                         "amount": amount, "maxAmountRequired": amount,
                         "price_usdc": str(price_usdc),
-                        "extra": {"name": "USD Coin", "version": "2"}})
+                        "extra": {"name": "USD Coin", "version": "2",
+                                  **({"ataCreationRequired": True}
+                                     if SOLANA_ATA_CREATION_SPONSORED
+                                     else {})}})
     return accepts
 
 def _resource(path, method="GET", price_usdc="0", description=""):
@@ -171,13 +193,22 @@ def _build_facilitators():
             cdp_client = HTTPFacilitatorClient(FacilitatorConfig(
                 url=cfg["url"], timeout=15.0, identifier="coinbase-cdp",
                 auth_provider=CreateHeadersAuthProvider(cfg["create_headers"])))
-            kinds = {(k.network, k.scheme)
-                     for k in cdp_client.get_supported().kinds}
+            supported_kinds = cdp_client.get_supported().kinds
+            kinds = {(k.network, k.scheme) for k in supported_kinds}
             if (NETWORK, "exact") in kinds or ("eip155:*", "exact") in kinds:
                 clients.append(cdp_client)
                 primary = cfg["url"]
+                # Does CDP sponsor Solana ATA creation (fee payer funds
+                # CreateIdempotent)? Decides the effective Solana payTo.
+                global SOLANA_ATA_CREATION_SPONSORED
+                for k in supported_kinds:
+                    if k.network == SOLANA_NETWORK and k.scheme == "exact":
+                        SOLANA_ATA_CREATION_SPONSORED = bool(
+                            (k.extra or {}).get("ataCreationSponsored"))
                 print(f"facilitator: Coinbase CDP primary {primary}, "
-                      f"PayAI fallback; CDP kinds={sorted(kinds)}", flush=True)
+                      f"PayAI fallback; CDP kinds={sorted(kinds)}; "
+                      f"solana ataCreationSponsored="
+                      f"{SOLANA_ATA_CREATION_SPONSORED}", flush=True)
             else:
                 print(f"facilitator: CDP /supported lacks Base exact "
                       f"{sorted(kinds)}; PayAI only", flush=True)
@@ -192,6 +223,17 @@ def _build_facilitators():
 
 
 facilitator_clients, FACILITATOR_PRIMARY_URL = _build_facilitators()
+# Effective Solana payTo (see PAY_TO_SOLANA comment above): owner address
+# only when ATA creation is facilitator-sponsored or explicitly configured;
+# otherwise the agent reserve wallet, whose USDC ATA already exists.
+if (_PAY_TO_SOLANA_ENV is None and not SOLANA_ATA_CREATION_SPONSORED
+        and PAY_TO_SOLANA):
+    PAY_TO_SOLANA = AGENT_SOLANA_WALLET
+    print(f"solana payTo: agent reserve {PAY_TO_SOLANA} "
+          f"(owner ATA missing, ATA creation not sponsored)", flush=True)
+else:
+    print(f"solana payTo: {PAY_TO_SOLANA or '(disabled)'} "
+          f"ataCreationRequired={SOLANA_ATA_CREATION_SPONSORED}", flush=True)
 facilitator = facilitator_clients[0]
 server = x402ResourceServer(facilitator_clients=facilitator_clients)
 server.register(NETWORK, ExactEvmServerScheme())
@@ -280,8 +322,11 @@ def route(price, description, path=None, bazaar=True, market_claim=True):
         description = description.rstrip() + f" Priced {price}, exactly 30% below market."
     accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
     if SOLANA_ENABLED:
-        accepts.append(PaymentOption(scheme="exact", price=price,
-                                     network=SOLANA_NETWORK, pay_to=PAY_TO_SOLANA))
+        accepts.append(PaymentOption(
+            scheme="exact", price=price, network=SOLANA_NETWORK,
+            pay_to=PAY_TO_SOLANA,
+            extra=({"ataCreationRequired": True}
+                   if SOLANA_ATA_CREATION_SPONSORED else None)))
     meta = _BAZAAR_META.get(path or "", (None, None, None, []))
     return RouteConfig(
         accepts=accepts,
