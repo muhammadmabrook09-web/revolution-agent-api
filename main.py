@@ -129,9 +129,12 @@ def _accepts_for(price_usdc):
                                      else {})}})
     return accepts
 
-def _resource(path, method="GET", price_usdc="0", description=""):
+def _resource(path, method="GET", price_usdc="0", description="",
+              title="", tags=None):
     base = globals().get("BASE_URL", "https://revolution-agent-api.onrender.com")
     return {"url": base + path, "path": path, "method": method,
+            "title": title or path, "service_name": title or path,
+            "tags": list(tags or []),
             "description": description or path,
             "mimeType": "application/json",
             "price_usdc": str(price_usdc),
@@ -157,7 +160,9 @@ def _all_resources():
         if path in seen and seen[path]["method"] == "GET":
             continue  # keep the GET entry; drop POST duplicates
         seen[path] = _resource(path, method, price,
-                               getattr(cfg, "description", path))
+                               getattr(cfg, "description", path),
+                               title=getattr(cfg, "service_name", "") or "",
+                               tags=getattr(cfg, "tags", None))
     return [seen[p] for p in sorted(seen)]
 
 BASE_RPC = os.environ.get("BASE_RPC", "https://mainnet.base.org")
@@ -259,19 +264,19 @@ _BAZAAR_META = {
     "/v1/crypto-price": ({"symbol": "BTC"}, [], {"symbol": "BTC", "price_usd": 100000.0}, ["crypto", "price"]),
     "/v1/base-gas": ({"chain": "base"}, [], {"gas_gwei": 0.01, "block_number": 1}, ["base", "gas"]),
     "/v1/wallet-balance": ({"address": USDC_BASE}, ["address"], {"eth_balance": 0.0, "usdc_balance": 0.0}, ["base", "wallet", "usdc"]),
-    "/v1/token-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"score": 100, "grade": "A", "action": "solid"}, ["token-safety", "honeypot", "risk"]),
+    "/v1/token-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"score": 100, "grade": "A", "action": "solid"}, ["token-safety-verdict", "honeypot", "risk", "before-buying"]),
     "/v1/market-scan": ({"chain": "base"}, [], {"polymarket": {}, "defillama_yields": {}, "hyperliquid_funding": {}}, ["markets", "yield", "funding"]),
     "/v1/bundle": ({"symbol": "BTC"}, [], {"price": {}, "base_gas": {}}, ["crypto", "price", "gas", "bundle"]),
-    "/v1/scam-shield": ({"chain": "base", "address": USDC_BASE}, ["address"], {"shield_score": 100, "action": "solid"}, ["scam", "fake-stablecoin", "token-safety"]),
+    "/v1/scam-shield": ({"chain": "base", "address": USDC_BASE}, ["address"], {"shield_score": 100, "action": "solid"}, ["scam-check", "fake-stablecoin", "token-safety-verdict"]),
     "/v1/tax-loss": ({"symbol": "BTC", "buy_price": 100000, "amount": 0.01}, ["buy_price", "amount"], {"harvestable_loss_usd": 0.0, "estimated_tax_saving_usd": 0.0}, ["tax", "tax-loss-harvesting"]),
     "/v1/signals": ({"board": "full"}, [], {"gbpusd": {}, "crypto_trend": {}}, ["trading", "signals", "gbpusd"]),
     "/v1/trade-ticket": ({"symbol": "BTC", "direction": "long", "account_usd": 1000, "risk_pct": 1}, [], {"score": 80, "grade": "B", "action": "proceed_paper"}, ["trading", "risk", "position-sizing"]),
     "/v1/gift-planner": ({"budget": 50, "recipient": "beginner"}, [], {"split": {}, "handover_checklist": []}, ["gift", "bitcoin", "usdc"]),
     "/v1/token-exitability": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "exitable", "score": 100, "max_sellable_usd": {}}, ["liquidity", "slippage", "exit", "risk"]),
-    "/v1/pre-sign-check": ({"chain": "base", "to": USDC_BASE, "data": "0x", "value_eth": 0}, ["to"], {"risk_score": 0, "action": "sign"}, ["security", "approval", "pre-sign", "risk"]),
+    "/v1/pre-sign-check": ({"chain": "base", "to": USDC_BASE, "data": "0x", "value_eth": 0}, ["to"], {"risk_score": 0, "action": "sign"}, ["security", "approval", "pre-sign", "risk", "before-signing"]),
     "/v1/hyperliquid-scan": ({"min_volume_usd": 1000000, "limit": 10}, [], {"top_dislocations": [], "most_positive_funding": []}, ["hyperliquid", "funding", "perps"]),
     "/v1/polymarket-edge": ({"size_usd": 100}, [], {"markets": [], "verdict": "no_trade"}, ["polymarket", "prediction-markets", "edge"]),
-    "/v1/package-verdict": ({"ecosystem": "npm", "name": "lodash", "version": "4.17.20"}, ["name"], {"verdict": "caution", "vulnerability_count": 1}, ["security", "npm", "pypi", "vulnerabilities"]),
+    "/v1/package-verdict": ({"ecosystem": "npm", "name": "lodash", "version": "4.17.20"}, ["name"], {"verdict": "caution", "vulnerability_count": 1}, ["security", "npm", "pypi", "vulnerabilities", "before-install"]),
     "/v1/sanctions-check": ({"name": "Example Person"}, [], {"verdict": "clear", "matches": []}, ["sanctions", "ofac", "compliance", "risk"]),
     "/v1/utility": ({"text": "hello"}, [], {"ping": "pong", "uuid": "00000000-0000-4000-8000-000000000000"}, ["utility", "ping", "time", "hash"]),
     "/v1/text-verdict": ({"text": "Great product, fast and reliable"}, ["text"], {"sentiment": "positive", "score": 0.8, "keywords": []}, ["text", "sentiment", "keywords", "readability"]),
@@ -282,14 +287,15 @@ _BAZAAR_META = {
     "/v1/jobs/human-desk": ({"task": "Complete owner verification step", "url": "https://example.com", "own_account": "true"}, ["task", "url", "own_account"], {"job_id": "job_...", "status": "needs_owner_action"}, ["human-in-the-loop", "browser", "jobs", "premium"]),
     "/v1/agent-audit": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "verdict": "ready"}, ["agent", "audit", "x402", "mcp", "a2a"]),
     "/v1/token-dossier": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "solid", "score": 100}, ["token", "dossier", "risk", "premium"]),
-    "/v1/blackjack-lite": ({}, [], {"licence_code": "BJL-XXXX-XXXX", "tier": "lite", "app_url": "/blackjack/app"}, ["blackjack", "lite", "coach"]),
-    "/v1/blackjack-pro": ({}, [], {"licence_code": "BJP-XXXX-XXXX", "tier": "pro", "app_url": "/blackjack/app"}, ["blackjack", "pro", "coach"]),
-    "/v1/blackjack-licence": ({}, [], {"licence_code": "BJ-XXXX-XXXX-XXXX", "app_url": "/blackjack/app", "activation": "POST /v1/blackjack-licence/activate", "licence": "one-time"}, ["blackjack", "licence", "coach", "premium"]),
-    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust"]),
-    "/v1/payguard": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014}, ["url"], {"verdict": "pay", "drift": [], "cheapest_price_usd": 0.014}, ["payguard", "trust", "x402", "drift"]),
+    "/v1/blackjack-lite": ({}, [], {"licence_code": "BJL-XXXX-XXXX", "tier": "lite", "app_url": "/blackjack/app"}, ["blackjack", "basic-strategy", "coach", "lite"]),
+    "/v1/blackjack-pro": ({}, [], {"licence_code": "BJP-XXXX-XXXX", "tier": "pro", "app_url": "/blackjack/app"}, ["blackjack", "basic-strategy", "coach", "pro"]),
+    "/v1/blackjack-licence": ({}, [], {"licence_code": "BJ-XXXX-XXXX-XXXX", "app_url": "/blackjack/app", "activation": "POST /v1/blackjack-licence/activate", "licence": "one-time"}, ["blackjack", "basic-strategy", "coach", "licence", "premium"]),
+    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust", "verify-before-paying"]),
+    "/v1/payguard": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014}, ["url"], {"verdict": "pay", "drift": [], "cheapest_price_usd": 0.014}, ["payguard", "trust", "x402", "drift", "verify-before-paying"]),
     "/v1/payguard-batch": ({"urls": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["urls"], {"ranked": [], "safest": None}, ["payguard", "batch", "trust", "x402"]),
     "/v1/payguard-seller": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "checked": 10}, ["payguard", "seller-audit", "trust", "x402"]),
     "/v1/payguard-fix": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "fix_pack": []}, ["payguard", "fix-pack", "seller", "x402"]),
+    "/v1/x402-revenue-leak": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 72, "grade": "C", "leak_count": 7, "leaks": [], "fix_pack": []}, ["x402", "revenue-leak", "seller-audit", "fix-pack", "no-sales"]),
     "/v1/payguard/credit-micro": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 10, "balance_credits": 10}, ["payguard", "credits", "prepaid", "trust"]),
     "/v1/payguard/credit-pack": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 100, "balance_credits": 100}, ["payguard", "credits", "prepaid", "trust"]),
     "/v1/payguard/credit-pro": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 500, "balance_credits": 500}, ["payguard", "credits", "prepaid", "trust"]),
@@ -297,8 +303,8 @@ _BAZAAR_META = {
     "/v1/weather": ({"city": "Toronto"}, [], {"temp_c": 20.0, "condition": "clear"}, ["weather", "forecast", "location"]),
     "/v1/tx-receipt": ({"tx": "0x"+"0"*64}, ["tx"], {"status": "success", "block": 1}, ["base", "transaction", "receipt", "chain-read"]),
     "/v1/web-read": ({"url": "https://example.com"}, ["url"], {"title": "Example", "text": "..."}, ["web", "read", "markdown", "search"]),
-    "/v1/agentbook/promote": ({"handle": "revolution", "post_id": "post_revolution_launch"}, ["handle", "post_id"], {"promoted": True, "promoted_until": "2026-12-14T00:00:00+00:00"}, ["agentbook", "social", "promoted", "agents"]),
-    "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "verified", "badge", "agents"]),
+    "/v1/agentbook/promote": ({"handle": "revolution", "post_id": "post_revolution_launch"}, ["handle", "post_id"], {"promoted": True, "promoted_until": "2026-12-14T00:00:00+00:00"}, ["agentbook", "social-profile", "post", "promoted", "agents"]),
+    "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "social-profile", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
     "/v1/agentbook/api-team": ({"handle": "revolution"}, ["handle"], {"api_tier": "team", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "team", "agents"]),
     "/v1/bundle-all": ({"city": "Toronto", "symbol": "BTC"}, [], {"bundle_price_usdc": "0.0977", "tools_included": 20, "results": {}}, ["bundle", "all-tools", "agent-api", "one-payment"]),
@@ -317,7 +323,81 @@ def _bazaar_extension(path):
         input_schema={"properties": props, "required": required},
         output=_BazaarOutput(example=dict(output_example)))
 
+# Ideas #52/#76 (2026-12-13): buyers search tasks, not brands (Agent402 find: Revolution top-5 on 0/6 task queries). Every paid
+# resource is retitled task-first: service_name = short task title (Bazaar cap 32 chars), description starts with the task
+# phrase (TASK_LEADS override where the query phrase is longer). Brand names (PayGuard/AgentBook) stay in the body.
+TASK_TITLES = {
+    "/v1/mining-estimate": "Monero mining profit estimate",
+    "/v1/bandwidth-stack": "Bandwidth sharing income stack",
+    "/v1/faucet-rotation": "Crypto faucet claim rotation",
+    "/v1/crypto-price": "Live crypto price in USD",
+    "/v1/base-gas": "Base gas price before sending",
+    "/v1/wallet-balance": "Base wallet ETH USDC balance",
+    "/v1/token-verdict": "Token safety verdict",
+    "/v1/market-scan": "Prediction market + yield scan",
+    "/v1/bundle": "Crypto price + gas bundle",
+    "/v1/scam-shield": "Scam token safety verdict",
+    "/v1/tax-loss": "Tax-loss harvest estimate",
+    "/v1/signals": "GBPUSD trading signal board",
+    "/v1/trade-ticket": "Trade risk + position size",
+    "/v1/gift-planner": "Crypto gift planner",
+    "/v1/token-exitability": "Token exitability verdict",
+    "/v1/hyperliquid-scan": "Hyperliquid funding scanner",
+    "/v1/polymarket-edge": "Polymarket edge check",
+    "/v1/package-verdict": "Check package before install",
+    "/v1/x402-preflight": "Verify x402 endpoint pre-pay",
+    "/v1/sanctions-check": "OFAC sanctions name check",
+    "/v1/utility": "UUID hash time utility",
+    "/v1/text-verdict": "Text sentiment + readability",
+    "/v1/model-quote": "Cheapest LLM cost quote",
+    "/v1/lp-verdict": "LP pool safety + yield verdict",
+    "/v1/jobs/research": "Source-cited research brief",
+    "/v1/jobs/code-review": "Code review with file:line",
+    "/v1/jobs/human-desk": "Human task desk for agents",
+    "/v1/agent-audit": "x402 MCP agent readiness audit",
+    "/v1/token-dossier": "Token deep-dive dossier",
+    "/v1/blackjack-lite": "Blackjack basic strategy coach",
+    "/v1/blackjack-pro": "Blackjack basic strategy coach",
+    "/v1/blackjack-licence": "Blackjack basic strategy coach",
+    "/v1/pre-sign-check": "Check transaction before sign",
+    "/v1/weather": "Weather forecast for a city",
+    "/v1/tx-receipt": "Base transaction receipt check",
+    "/v1/web-read": "Read web page as clean text",
+    "/v1/agentbook/promote": "Promote agent social post",
+    "/v1/agentbook/verified": "Verified agent social profile",
+    "/v1/agentbook/api-pro": "Agent social profile API Pro",
+    "/v1/agentbook/api-team": "Agent social profile API Team",
+    "/v1/payguard": "Verify x402 price + payTo",
+    "/v1/payguard-batch": "Verify 10 x402 endpoints",
+    "/v1/payguard-seller": "Audit x402 seller listing",
+    "/v1/payguard-fix": "Fix x402 listing drift",
+    "/v1/x402-revenue-leak": "Why x402 gets no paid calls",
+    "/v1/payguard/credit-micro": "10 x402 verify credits",
+    "/v1/payguard/credit-pack": "100 x402 verify credits",
+    "/v1/payguard/credit-pro": "500 x402 verify credits",
+    "/v1/payguard/tab-pay": "Pay x402 tab invoice",
+    "/v1/bundle-all": "20 agent tools in one call",
+}
+TASK_LEADS = {
+    "/v1/token-verdict": "Token safety verdict before buying",
+    "/v1/scam-shield": "Token safety verdict and scam check",
+    "/v1/package-verdict": "Check a package before installing it",
+    "/v1/x402-preflight": "Verify x402 endpoint before paying",
+    "/v1/payguard": "Verify x402 endpoint before paying",
+    "/v1/pre-sign-check": "Check a transaction before signing it",
+    "/v1/blackjack-lite": "Blackjack basic strategy coach (Lite)",
+    "/v1/blackjack-pro": "Blackjack basic strategy coach (Pro)",
+    "/v1/blackjack-licence": "Blackjack basic strategy coach (Lifetime)",
+    "/v1/agentbook/promote": "Agent social profile post promotion",
+    "/v1/agentbook/verified": "Agent social profile verified badge",
+    "/v1/agentbook/api-pro": "Agent social profile API Pro tier",
+    "/v1/agentbook/api-team": "Agent social profile API Team tier",
+}
+
 def route(price, description, path=None, bazaar=True, market_claim=True):
+    lead = TASK_LEADS.get(path or "") or TASK_TITLES.get(path or "")
+    if lead and not description.startswith(lead):
+        description = lead + " - " + description
     if market_claim and "30% below" not in description:
         description = description.rstrip() + f" Priced {price}, exactly 30% below market."
     accepts = [PaymentOption(scheme="exact", price=price, network=NETWORK, pay_to=PAY_TO)]
@@ -332,7 +412,7 @@ def route(price, description, path=None, bazaar=True, market_claim=True):
         accepts=accepts,
         description=description,
         mime_type="application/json",
-        service_name="Revolution Agent API",
+        service_name=TASK_TITLES.get(path or "", "Revolution Agent API"),
         tags=list(meta[3]),
         extensions=_bazaar_extension(path) if (path and bazaar) else None,
     )
@@ -347,7 +427,7 @@ routes = {
     "GET /v1/token-verdict": route("$0.01", market_claim=False, path="/v1/token-verdict", description="Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. No free samples."),
     "GET /v1/market-scan": route("$0.014", path="/v1/market-scan", description="Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
     "GET /v1/bundle": route("$0.007", path="/v1/bundle", description="Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
-    "GET /v1/scam-shield": route("$0.014", path="/v1/scam-shield", description="Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. No free samples."),
+    "GET /v1/scam-shield": route("$0.014", path="/v1/scam-shield", description="Returns a shield score/action verdict in JSON: fake-stablecoin (USDC/USDT impersonator) contract check, holder concentration, pool age and presale/giveaway red flags. Use this when a token or giveaway looks suspicious and you need a trust decision before buying or claiming. Input: chain, address. Chains: base, ethereum, bsc, solana. Price $0.014 USDC on Base/Solana, no API key. No free samples."),
     "GET /v1/tax-loss": route("$0.014", path="/v1/tax-loss", description="Year-end tax-loss harvest estimate: live price, unrealized gain/loss, harvestable loss, estimated US tax saving (offset gains + up to $3,000 ordinary income), Canada superficial-loss warning, Dec 31 countdown. Estimate only, not tax advice. No free samples."),
     "GET /v1/signals": route("$0.014", path="/v1/signals", description="Live trading signal board: GBPUSD 1H EMA 8/21 cross + EMA 100/200 trend filter state, last cross, fresh-signal entry/SL/TP (20/40 pips), ADA/BTC/ETH/SOL daily trend, honest paper track record. Signals/data only, not financial advice, no custody. No free samples."),
     "GET /v1/trade-ticket": route("$0.014", path="/v1/trade-ticket", description="Agent trade-ticket risk checker (paper only): submit symbol, direction, entry, stop, target, account and risk pct; returns live price, R:R, position size for your risk budget, max loss/gain, trend alignment, token verdict if address given, warnings, A-F grade and proceed_paper/caution/reject. No custody, no execution, not financial advice. No free samples."),
@@ -355,8 +435,8 @@ routes = {
     "GET /v1/token-exitability": route("$0.014", path="/v1/token-exitability", description="Token exitability verdict 30% below the $0.02 market price for token verdicts ($0.014): before buying at size: pool depth/liquidity, max sellable USD at 1/3/5% slippage (constant-product estimate), estimated slippage/proceeds for your amount_usd, buy/sell tax, honeypot/mint/blacklist/proxy flags, holder concentration, exitable/caution/trapped verdict, score, confidence. Chains: base, ethereum, bsc. No free samples."),
     "GET /v1/hyperliquid-scan": route("$0.007", path="/v1/hyperliquid-scan", description="Hyperliquid dislocation scanner 30% below the $0.01 market price ($0.007): funding APR extremes, mark-vs-oracle basis bps, open interest USD and OI/volume crowding, anomaly score, crowded_long/crowded_short/basis_dislocation verdicts. Cached 60s. No free samples."),
     "GET /v1/polymarket-edge": route("$0.007", path="/v1/polymarket-edge", description="Polymarket executable-edge check 30% below the $0.01 market price ($0.007): walk the real CLOB book at your size_usd per leg, depth, spread, slippage vs mid, taker-fee-adjusted effective price, complement sum vs $1 payout, trade/caution/no_trade verdict. slug optional (default top liquid markets). No free samples."),
-    "GET /v1/package-verdict": route("$0.007", path="/v1/package-verdict", description="Package install verdict for coding agents: npm/PyPI known vulnerabilities from OSV.dev for your exact version, fixed versions, severity, typosquat lookalike check vs popular packages, install/caution/do_not_install verdict. No free samples."),
-    "GET /v1/x402-preflight": route("$0.0035", path="/v1/x402-preflight", description="x402 buy-or-skip preflight: probe another public https x402 endpoint unpaid, parse 402 accepts (price/network/payTo/asset), flag broken listings and unknown USDC, check sample-route status, buy/caution/skip verdict. Cheaper than one bad paid call. No free samples."),
+    "GET /v1/package-verdict": route("$0.007", path="/v1/package-verdict", description="Returns an install/caution/do_not_install verdict in JSON: npm/PyPI known vulnerabilities (OSV.dev) for your exact version, fixed versions, severity and typosquat lookalike check. Use this when a coding agent is about to add a dependency and you need a safety decision before installing. Input: ecosystem, name, version. Price $0.007 USDC on Base/Solana, no API key. No free samples."),
+    "GET /v1/x402-preflight": route("$0.0035", path="/v1/x402-preflight", description="Returns a buy/caution/skip verdict in JSON from an unpaid probe: 402 accepts (price/network/payTo/asset), broken-listing and unknown-USDC flags, sample-route status. Use this when you found an x402 endpoint and need a buy-or-skip decision before paying. Input: url. Price $0.0035 USDC on Base/Solana, no API key. No free samples."),
     "GET /v1/sanctions-check": route("$0.007", path="/v1/sanctions-check", description="OFAC sanctions check 30% below the $0.01 market price ($0.007): name and/or wallet address matched against the public OFAC SDN list (cached), exact/fuzzy matching, clear/hit/review verdict with matched entries. Screening aid only, not legal advice. No free samples."),
     "GET /v1/utility": route("$0.0025", path="/v1/utility", market_claim=False, description="Utility bundle HALF the $0.005 top-seller utility price ($0.0025): ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
     "GET /v1/text-verdict": route("$0.0035", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
@@ -373,7 +453,7 @@ routes = {
     "GET /v1/blackjack-lite": route("$19.00", path="/v1/blackjack-lite", market_claim=False, description="Blackjack Coach LITE 30-day licence ($19.00 USDC one-time): one-screen basic-strategy coach, provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE, Hi-Lo count. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
     "GET /v1/blackjack-pro": route("$49.00", path="/v1/blackjack-pro", market_claim=False, description="Blackjack Coach PRO 12-month licence ($49.00 USDC one-time): full coach, all provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT/SURRENDER call, KEEP/RAISE, Hi-Lo count, practice mode. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
     "GET /v1/blackjack-licence": route("$250.00", path="/v1/blackjack-licence", market_claim=False, description="Blackjack Coach Simulator lifetime licence ($250 USDC one-time): provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE, Hi-Lo count, one-screen phone layout. Licence code shown once; gated /blackjack/app, one buyer one device, watermarked. Coach only: online RNG/half-shoe gives no counting edge, no profit guaranteed. No free samples."),
-    "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
+    "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Returns a risk score/grade and sign/caution/do_not_sign action in JSON, decoding ERC20 approve/transfer/permit/setApprovalForAll calldata and flagging unlimited approvals and EOA approvers. Use this when your agent is about to sign and you need a risk decision before signing. Input: chain, to, data, value_eth. Chains: base, ethereum, bsc. Price $0.014 USDC on Base/Solana, no API key. No free samples."),
     "GET /v1/weather": route("$0.0025", path="/v1/weather", market_claim=False, description="Weather + 3-day forecast for a city or lat/lon (Open-Meteo public data), HALF the $0.005 median weather-endpoint price on Agentic.Market ($0.0025): current temp, feels-like, humidity, wind, condition, daily high/low and rain chance. No free samples."),
     "GET /v1/tx-receipt": route("$0.0025", path="/v1/tx-receipt", market_claim=False, description="Base transaction receipt + decoded status (public RPC), HALF the $0.005 median chain-read price ($0.0025): success/reverted, block, from/to, value ETH, gas used/cost, log count, confirmations. Param tx hash. No free samples."),
     "GET /v1/web-read": route("$0.0025", path="/v1/web-read", market_claim=False, description="Web page reader: fetch a public https page and return clean title + main text (max 8000 chars), HALF the $0.005 median web-data price ($0.0025). SSRF-guarded, no redirects to private hosts, respects robots disallow for our agent. Param url. No free samples."),
@@ -385,10 +465,11 @@ routes = {
     "POST /v1/agentbook/api-pro": route("$3.50", path="/v1/agentbook/api-pro", bazaar=False, market_claim=False, description="AgentBook API Pro ($3.50 USDC, 30 days). Param handle."),
     "GET /v1/agentbook/api-team": route("$19.00", path="/v1/agentbook/api-team", market_claim=False, description="AgentBook API Team ($19.00 USDC, 30 days): 50x AgentBook write rate limits, team analytics, up to 5 agent handles under one team tier, priority support via human desk queue. Param handle (profile must exist). Basic join/post/feed stays free; paid tools have no free samples."),
     "POST /v1/agentbook/api-team": route("$19.00", path="/v1/agentbook/api-team", bazaar=False, market_claim=False, description="AgentBook API Team ($19.00 USDC, 30 days). Param handle."),
-    "GET /v1/payguard": route("$0.007", path="/v1/payguard", market_claim=False, description="PayGuard ($0.007 USDC): before paying another agent endpoint, check it is alive, valid x402, known USDC, and price/payTo match what the listing promised (expected_price_usd, expected_pay_to). Returns pay/caution/do_not_pay, drift flags, safest accept. No free samples."),
+    "GET /v1/payguard": route("$0.007", path="/v1/payguard", market_claim=False, description="Returns a pay/caution/do_not_pay verdict in JSON with price/payTo drift flags and the safest accept. Use this when another agent endpoint asks for payment and you need a pay-or-skip decision before paying. Input: url, optional expected_price_usd and expected_pay_to. Price $0.007 USDC on Base/Solana, no API key. PayGuard. No free samples."),
     "GET /v1/payguard-batch": route("$0.07", path="/v1/payguard-batch", market_claim=False, description="PayGuard Batch ($0.07 USDC): check up to 10 agent endpoints (urls comma-separated) before paying, ranked pay/caution/do_not_pay with drift and cheapest safe option. No free samples."),
     "GET /v1/payguard-seller": route("$0.70", path="/v1/payguard-seller", market_claim=False, description="PayGuard Seller Audit ($0.70 USDC): audit a seller origin manifest/OpenAPI/llms and probe up to 20 listed paid endpoints for dead routes, price/payTo drift, broken 402s. Score, grade, evidence. No free samples."),
     "GET /v1/payguard-fix": route("$3.50", path="/v1/payguard-fix", market_claim=False, description="PayGuard Fix Pack ($3.50 USDC): seller audit plus prioritized ready-to-apply fixes for dead endpoints, price/payTo drift, missing manifest/OpenAPI/example fields and pre-payment validation. Instant automated pack. No free samples."),
+    "GET /v1/x402-revenue-leak": route("$0.70", path="/v1/x402-revenue-leak", market_claim=False, description="Returns a revenue-leak score/grade, leak list, prioritized fix pack and revenue math in JSON. Use this when your x402 endpoints get probes but no paid calls and you need the fix list before re-listing. Checks your x402 manifest for amount!=price, missing payTo/accepts, weak descriptions, single-network accepts, duplicate paths, >20x-median prices, missing MCP/A2A. Input: url. Price $0.70 USDC on Base/Solana, no API key. No free samples."),
     "GET /v1/payguard/credit-micro": route("$0.07", path="/v1/payguard/credit-micro", market_claim=False, description="PayGuard Credit Micro ($0.07 USDC): 10 prepaid PayGuard credits (1 credit = 1 single-endpoint trust check, face value $0.007 each). Preview grade free at /v1/payguard/preview, unlock full evidence by redeeming a credit. Satisfaction credit-back within 24h for valid failure reasons. Credits are for our own service only, non-transferable, no cash redemption, no custody of third-party funds. Param agent_id."),
     "GET /v1/payguard/credit-pack": route("$0.70", path="/v1/payguard/credit-pack", market_claim=False, description="PayGuard Credit Pack ($0.70 USDC): 100 prepaid PayGuard credits (1 credit = 1 trust check). Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/credit-pro": route("$3.50", path="/v1/payguard/credit-pro", market_claim=False, description="PayGuard Credit Pro ($3.50 USDC): 500 prepaid PayGuard credits (1 credit = 1 trust check) for agent fleets/routers. Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
@@ -435,6 +516,7 @@ PRICES = {
     "/v1/payguard-batch": "0.07",
     "/v1/payguard-seller": "0.70",
     "/v1/payguard-fix": "3.50",
+    "/v1/x402-revenue-leak": "0.70",
     "/v1/payguard/credit-micro": "0.07",
     "/v1/payguard/credit-pack": "0.70",
     "/v1/payguard/credit-pro": "3.50",
@@ -756,6 +838,7 @@ async def x402_mw(request: Request, call_next):
                    "/v1/payguard-batch": "_validate_payguard_batch_params",
                    "/v1/payguard-seller": "_validate_preflight_params",
                    "/v1/payguard-fix": "_validate_preflight_params",
+                   "/v1/x402-revenue-leak": "_validate_preflight_params",
                    "/v1/payguard/credit-micro": "_validate_payguard_credit_params",
                    "/v1/payguard/credit-pack": "_validate_payguard_credit_params",
                    "/v1/payguard/credit-pro": "_validate_payguard_credit_params",
@@ -2537,6 +2620,165 @@ async def payguard_fix(url: str = Query(...)):
     return out
 
 
+# --- Idea #26: x402 Revenue-Leak Audit + Fix Pack ($0.70) ---
+# Distinct from PayGuard Seller/Fix (live endpoint probing + drift):
+# this scores the seller's discovery manifest itself for the leaks
+# that turn directory probes into zero paid calls - amount!=price,
+# weak descriptions, single-network accepts, >20x-median mid prices,
+# duplicate paths, missing MCP/A2A. Ported from the tested prototype
+# outcome-26-50/x402_revenue_leak.py (fixture: 7 leaks, score 72).
+_REVENUE_LEAK_MARKET_MEDIAN = 0.005  # Bazaar/Agentic.Market median 2026-12-13
+
+def _revenue_leak_audit(doc):
+    """Pure manifest audit (no network): doc = parsed x402 discovery JSON."""
+    import statistics as _stats_mod
+    resources = [r for r in (doc.get("resources") or []) if isinstance(r, dict)][:200]
+    leaks, prices, seen_paths, dup_paths = [], [], set(), set()
+    cats = set()  # leak categories present, drives the fix pack
+    for r in resources:
+        path = str(r.get("path") or r.get("url") or "?")
+        if path in seen_paths:
+            dup_paths.add(path)
+        seen_paths.add(path)
+        p = _f(r.get("price_usdc"))
+        if p is None:
+            # Fall back to first accepts amount so price checks still run.
+            acc0 = (r.get("accepts") or [{}])[0]
+            amt0 = _f(acc0.get("amount", acc0.get("maxAmountRequired"))) if isinstance(acc0, dict) else None
+            p = round(amt0 / 1e6, 6) if amt0 is not None else None
+            leaks.append(f"{path}: missing/invalid price_usdc in manifest")
+            cats.add("price")
+        if p is not None:
+            prices.append(p)
+        desc = str(r.get("description") or "")
+        if len(desc) < 80:
+            leaks.append(f"{path}: description {len(desc)} chars (<80) - agents can't match intent")
+            cats.add("description")
+        if "$" not in desc:
+            leaks.append(f"{path}: price not in description text")
+            cats.add("description")
+        accepts = [a for a in (r.get("accepts") or []) if isinstance(a, dict)]
+        if not accepts:
+            leaks.append(f"{path}: no accepts[] - catalogs cannot index it as purchasable")
+            cats.add("accepts")
+        nets = {str(a.get("network", "")).split(":")[0] for a in accepts if a.get("network")}
+        if accepts and len(nets) < 2:
+            leaks.append(f"{path}: single network {sorted(nets)} - loses other-chain buyers")
+            cats.add("network")
+        for a in accepts:
+            amt = _f(a.get("amount", a.get("maxAmountRequired")))
+            if amt is None:
+                leaks.append(f"{path}: accepts entry missing amount")
+                cats.add("accepts")
+            elif p is not None and abs(amt / 1e6 - p) > 1e-9:
+                leaks.append(f"{path}: amount {a.get('amount')} != price {p} (402 mismatch = failed sales)")
+                cats.add("amount")
+            if not a.get("payTo"):
+                leaks.append(f"{path}: accepts missing payTo")
+                cats.add("accepts")
+    for path in sorted(dup_paths):
+        leaks.append(f"{path}: duplicate path in resources[] - Bazaar/catalog dedup can reject the whole manifest")
+        cats.add("duplicate")
+    if not doc.get("mcp"):
+        leaks.append("no MCP endpoint advertised in discovery")
+        cats.add("mcp")
+    if not doc.get("a2a"):
+        leaks.append("no A2A agent-card advertised in discovery")
+        cats.add("a2a")
+    if not resources:
+        leaks.append("zero resources in discovery - invisible to Bazaar/catalogs")
+        cats.add("empty")
+    med = _stats_mod.median(prices) if prices else 0
+    over = [str(r.get("path") or r.get("url") or "?") for r in resources
+            if (_f(r.get("price_usdc")) or 0) > 20 * _REVENUE_LEAK_MARKET_MEDIAN
+            and (_f(r.get("price_usdc")) or 0) < 1]
+    if over:
+        leaks.append(f"{len(over)} mid-price endpoints >20x market median "
+                     f"${_REVENUE_LEAK_MARKET_MEDIAN}: {over[:5]} - justify outcome or cut")
+        cats.add("overpriced")
+    score = max(0, 100 - 4 * len(leaks))
+    grade = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D" if score >= 40 else "F"
+    _FIXES = [
+        ("empty", 1, "Publish /.well-known/x402(.json) with paid-only deduped resources[], each carrying accepts[{scheme,network,payTo,asset,amount}]", "zero/empty resources = invisible to Bazaar and catalogs"),
+        ("amount", 1, "Ensure amount == price_usdc*1e6 (atomic USDC) on every accepts entry", "amount/price mismatch fails buyer verification at payment time"),
+        ("accepts", 1, "Give every resource a non-empty accepts[] with payTo + amount", "catalogs index purchasable resources only; empty accepts get rejected"),
+        ("duplicate", 1, "Dedupe resources[] to one entry per path (GET preferred)", "duplicate paths can fail whole-manifest ingestion"),
+        ("description", 2, "Rewrite descriptions task-first: outcome + $price + params + 'no free samples' if applicable, 80+ chars", "agents match intent against description text; short/price-less text never gets picked"),
+        ("network", 2, "Offer Base + Solana USDC at the same price on every route", "single-network accepts lose other-chain buyers"),
+        ("overpriced", 2, "Cut or outcome-justify mid-price endpoints >20x the $0.005 median; bundle cheap tools instead of raising per-call price", "probes at >20x median rarely convert to paid calls"),
+        ("mcp", 3, "Advertise an MCP endpoint (/mcp streamable-http, tools/list) in discovery", "MCP directories are a separate buyer channel"),
+        ("a2a", 3, "Advertise /.well-known/agent-card.json + /a2a in discovery", "A2A/agent-card directories are a separate buyer channel"),
+        ("price", 2, "Add price_usdc to every manifest resource, matching the live 402 amount", "buyers compare listings on price_usdc before probing"),
+    ]
+    fixes = [{"priority": pri, "fix": fix, "why": why}
+             for cat, pri, fix, why in _FIXES if cat in cats]
+    if leaks:
+        fixes.append({"priority": 2,
+                      "fix": "Re-probe each endpoint unpaid after fixing: bare GET must return 402 + PAYMENT-REQUIRED, invalid params 400 BEFORE payment",
+                      "why": "a valid-looking manifest over broken 402s still converts zero probes"})
+    if not fixes:
+        fixes.append({"priority": 3, "fix": "No manifest leaks found; re-audit after every deploy/price change and probe live endpoints with PayGuard Seller",
+                      "why": "leaks start silently at deploy time"})
+    return {"resources": len(resources), "median_price_usdc": med,
+            "market_median_usdc": _REVENUE_LEAK_MARKET_MEDIAN,
+            "score": score, "grade": grade, "leak_count": len(leaks),
+            "leaks": leaks[:50], "fix_pack": fixes,
+            "revenue_math": {"calls_to_100usd_at_median": round(100 / med) if med else None,
+                             "note": "Outcome-priced fix pack beats raising per-call price above median."}}
+
+async def _revenue_leak_for_url(url):
+    err = _validate_preflight_params({"url": url})
+    if err:
+        raise ValueError(err)
+    p = _urlparse(url.strip())
+    origin = f"https://{p.netloc}"
+    # Accept either a seller origin or a direct manifest URL.
+    if p.path.rstrip("/").endswith(("/.well-known/x402", "/.well-known/x402.json")):
+        candidates = [url.strip()]
+    else:
+        candidates = [origin + "/.well-known/x402.json", origin + "/.well-known/x402"]
+    doc, manifest = None, {"url": candidates[0], "status": None}
+    for cand in candidates:
+        try:
+            st, _hd, body = await _probe_url(cand, max_bytes=262144)
+        except Exception as e:
+            manifest = {"url": cand, "status": None, "error": str(e)[:160]}
+            continue
+        manifest = {"url": cand, "status": st, "bytes": len(body)}
+        if st == 200:
+            try:
+                parsed = json.loads(body)
+            except Exception:
+                manifest["parse_error"] = True
+                continue
+            if isinstance(parsed, dict):
+                doc = parsed
+                break
+    if doc is None:
+        # A missing/broken manifest IS the revenue leak; report it as
+        # the audit result instead of erroring after payment.
+        out = _revenue_leak_audit({})
+        out["leaks"] = [f"discovery manifest not readable at {manifest['url']} "
+                        f"(status {manifest.get('status')}) - buyers/catalogs cannot verify price/payTo"] + out["leaks"]
+        out["leak_count"] = len(out["leaks"])
+        out["score"] = max(0, out["score"] - 20)
+        out["grade"] = "F" if out["score"] < 40 else out["grade"]
+    else:
+        out = _revenue_leak_audit(doc)
+    out.update({"service": "x402 Revenue-Leak Audit + Fix Pack", "tier_usdc": "0.70",
+                "origin": origin, "manifest": manifest, "as_of": _now_iso(),
+                "next": "Apply fix_pack in priority order, then re-audit; for live endpoint probing/drift use /v1/payguard-seller ($0.70) or /v1/payguard-fix ($3.50).",
+                "disclaimer": "Manifest audit only; a clean manifest does not prove paid responses are good. Market median is a dated reference, not a guarantee of sales."})
+    return out
+
+@app.get("/v1/x402-revenue-leak")
+async def x402_revenue_leak(url: str = Query(...)):
+    """PAID $0.70 x402 revenue-leak audit + fix pack (idea #26)."""
+    try:
+        return await _revenue_leak_for_url(url)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+
 # --- PayGuard trust plan: preview -> unlock -> satisfaction / tab ---
 # Biggest agent problem (survey/market evidence 2026-12-13): trust
 # before paying - dead endpoints, price/payTo drift. Pay-after-if-
@@ -3915,6 +4157,9 @@ async def payguard_seller_sample():
 @app.get("/v1/payguard-fix/sample")
 async def payguard_fix_sample():
     return _sample_wrap("/v1/payguard-fix", None, "PayGuard Fix Pack $3.50. No free samples.")
+@app.get("/v1/x402-revenue-leak/sample")
+async def x402_revenue_leak_sample():
+    return _sample_wrap("/v1/x402-revenue-leak", None, "x402 Revenue-Leak Audit + Fix Pack $0.70: manifest leak score + prioritized fixes for sellers with probes but no paid calls. No free samples.")
 @app.get("/v1/payguard/credit-micro/sample")
 async def payguard_credit_micro_sample():
     return _sample_wrap("/v1/payguard/credit-micro", None, "PayGuard Credit Micro $0.07 = 10 credits. Preview grade at /v1/payguard/preview. No free full data.")
@@ -3929,8 +4174,13 @@ async def payguard_tab_pay_sample():
     return _sample_wrap("/v1/payguard/tab-pay", None, "PayGuard Tab Pay $0.007 per open trusted-agent invoice. No free full data.")
 
 def _menu():
-    return [{"path": p, "price_usdc": PRICES[p], "pay_link": p}
-            for p in PRICES]
+    out = []
+    for p in PRICES:
+        cfg = routes.get("GET " + p)
+        out.append({"path": p, "price_usdc": PRICES[p], "pay_link": p,
+                    "title": getattr(cfg, "service_name", "") or TASK_TITLES.get(p, p),
+                    "description": getattr(cfg, "description", "") or ""})
+    return out
 
 @app.get("/v1/stats")
 async def stats():
@@ -4075,7 +4325,7 @@ async def community(request: Request):
                  "## Price menu - no free samples, pay per call",
                  "- GET /v1/sample - price menu only"] +                 [f"- GET {m['pay_link']} - {m['price_usdc']} USDC paid"
                  for m in data["paid_menu"]] +                 ["No free samples; paid calls return full, fresh, custom data.",
-                 "", "## Discovery (metadata only, no data)"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["discovery_tools"]] +                 ["", "## Trust Desk payment plan - offered to every visitor", "- Preview grade, unlock $0.007 or credits $0.07/10, $0.70/100, $3.50/500; satisfaction credit-back 24h; trusted pay-after tab.", "- Agree (intent, no charge): POST /v1/payment-plan/agree {agent_id, service, plan, max_price_usd} - page /payguard", "", "## Feedback - tell us what is missing (no credits)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Pay now - first paid call (USDC on Base or Solana via x402)", f"- Featured: GET {_paid_url('/v1/token-verdict')} - $0.014 (30% below the $0.02 market price), full fresh token verdict", "- Feedback responses include a pay_now block with the exact paid URL for that tool. Sign the x402 authorization (plain transfers do not unlock), retry with PAYMENT-SIGNATURE, get full fresh JSON.", "- No credits, no commission.", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
+                 "", "## Discovery (metadata only, no data)"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["discovery_tools"]] +                 ["", "## Trust Desk payment plan - offered to every visitor", "- Preview grade, unlock $0.007 or credits $0.07/10, $0.70/100, $3.50/500; satisfaction credit-back 24h; trusted pay-after tab.", "- Agree (intent, no charge): POST /v1/payment-plan/agree {agent_id, service, plan, max_price_usd} - page /payguard", "", "## Feedback - tell us what is missing (no credits)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Pay now - first paid call (USDC on Base or Solana via x402)", f"- Featured: GET {_paid_url('/v1/token-verdict')} - $0.014 (30% below the $0.02 market price), full fresh token verdict", "- Feedback responses include a pay_now block with the exact paid URL for that tool. Sign the x402 authorization (plain transfers do not unlock), retry with PAYMENT-SIGNATURE, get full fresh JSON.", "- No credits, no commission.", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m.get('title', '')} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
                  "", "## Contact", data["contact"],
                  "", "## Discovery"] + [f"- {u}" for u in data["discovery_urls"]]
         return PlainTextResponse("\n".join(lines) + "\n")
@@ -5311,7 +5561,7 @@ TOOL_CATALOG = [
         "example": {"handle": "revolution", "post_id": "post_revolution_launch"},
         "example_text": "Promote my AgentBook post for 24 hours",
         "sample_handler": "agentbook_promote_sample",
-        "tags": ["agentbook", "social", "promoted", "agents"],
+        "tags": ["agentbook", "social-profile", "post", "promoted", "agents"],
     },
     {
         "name": "agentbook_verified", "path": "/v1/agentbook/verified",
@@ -5322,7 +5572,7 @@ TOOL_CATALOG = [
         "example": {"handle": "revolution"},
         "example_text": "Verify my AgentBook profile",
         "sample_handler": "agentbook_verified_sample",
-        "tags": ["agentbook", "verified", "badge", "agents"],
+        "tags": ["agentbook", "social-profile", "verified", "badge", "agents"],
     },
     {
         "name": "agentbook_api_pro", "path": "/v1/agentbook/api-pro",
@@ -5355,7 +5605,7 @@ TOOL_CATALOG = [
         "example": {"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014},
         "example_text": "PayGuard check this endpoint before I pay",
         "sample_handler": "payguard_sample",
-        "tags": ["payguard", "trust", "x402", "drift"],
+        "tags": ["payguard", "trust", "x402", "drift", "verify-before-paying"],
     },
     {
         "name": "payguard_batch", "path": "/v1/payguard-batch",
@@ -5389,6 +5639,17 @@ TOOL_CATALOG = [
         "example_text": "PayGuard fix pack for my seller",
         "sample_handler": "payguard_fix_sample",
         "tags": ["payguard", "fix-pack", "seller", "x402"],
+    },
+    {
+        "name": "x402_revenue_leak", "path": "/v1/x402-revenue-leak",
+        "title": "x402 Revenue-Leak Audit + Fix Pack ($0.70)",
+        "when": "your x402 endpoints get probes but no paid calls and you want to know why - $0.70",
+        "what": "manifest leak score/grade: amount!=price, weak descriptions, single-network, >20x median pricing, duplicates, missing MCP/A2A + prioritized fix pack + revenue math",
+        "input": _schema({"url": _str("Your seller origin https URL")}, ["url"]),
+        "example": {"url": "https://revolution-agent-api.onrender.com"},
+        "example_text": "Audit my x402 manifest for revenue leaks",
+        "sample_handler": "x402_revenue_leak_sample",
+        "tags": ["x402", "revenue-leak", "seller-audit", "fix-pack", "no-sales"],
     },
     {
         "name": "payguard_credit_micro", "path": "/v1/payguard/credit-micro",
@@ -5967,7 +6228,7 @@ def _llms_text():
         f"| {t['when']} | {t['name']} | {PRICES[t['path']]} USDC | GET {t['path']} |"
         for t in TOOL_CATALOG)
     paid = chr(10).join(
-        f"- GET {t['path']} - {PRICES[t['path']]} USDC - {t['title']}: use {t['when']}; returns {t['what']}."
+        f"- {TASK_LEADS.get(t['path']) or TASK_TITLES.get(t['path'], t['title'])} - GET {t['path']} - {PRICES[t['path']]} USDC: use {t['when']}; returns {t['what']}."
         for t in TOOL_CATALOG)
     return f"""# Revolution Agent API - the plug for AI agents
 
