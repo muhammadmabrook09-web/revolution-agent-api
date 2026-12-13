@@ -5036,28 +5036,24 @@ async def agent_card_alias():
 
 @app.get("/.well-known/x402-service.json")
 async def x402_service_manifest():
-    """Service manifest (metadata only)."""
-    tools = []
-    for t in TOOL_CATALOG:
-        tools.append({
-            "name": t["name"], "title": t["title"], "method": "GET",
-            "path": t["path"], "url": BASE_URL + t["path"],
-            "price_usdc": PRICES[t["path"]],
-            "pay_link": BASE_URL + t["path"],
-            "when_to_use": t["when"], "returns": t["what"],
-            "input_schema": t["input"], "example_input": t["example"],
-            "example_url": _paid_url(t["path"]), "tags": t.get("tags", []),
-            "accepts": _accepts_for(PRICES[t["path"]]),
-        })
+    """Compact paid service manifest (metadata only).
+
+    resources[] is the single paid catalog (33 routes, accepts[] per
+    route, Blackjack tiers included). The old payload duplicated it
+    as tools[] + blackjack_tiers[] with schemas/examples (~96 KB);
+    full tool detail lives in /openapi.json, /llms.txt and MCP
+    tools/list, so directories only need this compact form.
+    """
     return {
         "service": "Revolution Agent API",
         "version": SERVICE_VERSION,
-        "description": ("Pay-per-call decision tools for AI agents, priced below "
-                        "competitors ($0.0007-3.50 USDC), every tool pay-per-call, no free "
-                        "samples, plus Blackjack Coach Lite $19 / Pro $49 / Lifetime $250 licences "
-                        "(/blackjack, pay /v1/blackjack-licence). No signup, no API key."),
+        "description": ("Pay-per-call decision tools for AI agents "
+                        "($0.0007-3.50 USDC, 30% below market), plus Blackjack "
+                        "Coach Lite $19 / Pro $49 / Lifetime $250 licences. "
+                        "No signup, no API key, no free samples."),
         "base_url": BASE_URL,
         "payment": _payment_block(),
+        "sample_policy": "No free samples. Pay per call via x402 USDC Base or Solana.",
         "discovery": {
             "llms_txt": BASE_URL + "/llms.txt",
             "mcp": BASE_URL + "/mcp",
@@ -5068,28 +5064,9 @@ async def x402_service_manifest():
             "price_menu": BASE_URL + "/v1/sample",
             "stats": BASE_URL + "/v1/stats",
             "wishlist": BASE_URL + "/v1/wishlist",
-            "wishlist_board": BASE_URL + "/v1/wishlist/board",
             "blackjack_sales_page": BASE_URL + "/blackjack",
-            "blackjack_licence": BASE_URL + "/v1/blackjack-licence",
         },
-        "sample_policy": ("No free samples. Tools pay per call $0.0007-3.50; "
-                               "Blackjack Coach Lite $19 (30-day), Pro $49 (12-month), Lifetime $250 one-time."),
-        "blackjack_coach_licence": {"sales_page": BASE_URL + "/blackjack",
-            "paid_endpoint": BASE_URL + "/v1/blackjack-licence",
-            "price_usdc": BLACKJACK_LICENCE_PRICE, "billing": "one-time",
-            "delivery": "licence code shown once in paid response; gated /blackjack/app activation, one buyer one device",
-            "disclaimer": "Coach only; online half-shoe/RNG games give no counting edge; no profit guaranteed."},
-        "wishlist_ask": _wishlist_ask_block(),
-        "accepts": _accepts_for("0.014"),
         "resources": _all_resources(),
-        "blackjack_tiers": [
-            {"tier": k, "label": v["label"], "term": v["term"],
-             "price_usdc": v["price"], "url": BASE_URL + v["path"],
-             "path": v["path"], "method": "GET",
-             "description": f"Blackjack Coach {v['label']} {v['term']} - ${v['price']} USDC one-time, gated /blackjack/app, one buyer one device",
-             "accepts": _accepts_for(v["price"])}
-            for k, v in BLACKJACK_TIERS.items()],
-        "tools": tools,
     }
 
 @app.post("/a2a")
