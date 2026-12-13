@@ -259,6 +259,7 @@ _BAZAAR_META = {
     "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
     "/v1/agentbook/api-team": ({"handle": "revolution"}, ["handle"], {"api_tier": "team", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "team", "agents"]),
+    "/v1/bundle-all": ({"city": "Toronto", "symbol": "BTC"}, [], {"bundle_price_usdc": "0.0977", "tools_included": 20, "results": {}}, ["bundle", "all-tools", "agent-api", "one-payment"]),
 }
 
 def _bazaar_extension(path):
@@ -347,6 +348,7 @@ routes = {
     "GET /v1/payguard/credit-pack": route("$0.70", path="/v1/payguard/credit-pack", market_claim=False, description="PayGuard Credit Pack ($0.70 USDC): 100 prepaid PayGuard credits (1 credit = 1 trust check). Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/credit-pro": route("$3.50", path="/v1/payguard/credit-pro", market_claim=False, description="PayGuard Credit Pro ($3.50 USDC): 500 prepaid PayGuard credits (1 credit = 1 trust check) for agent fleets/routers. Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/tab-pay": route("$0.007", path="/v1/payguard/tab-pay", market_claim=False, description="PayGuard Tab Pay ($0.007 USDC): pay one open pay-after-if-satisfied invoice (trusted AgentBook agents only, result delivered first, due 24h). Param invoice_id; invalid/paid invoices rejected before payment. Unpaid tab = blocklist + reputation default."),
+    "GET /v1/bundle-all": route("$0.0977", path="/v1/bundle-all", market_claim=False, description="ALL-TOOLS BUNDLE ($0.0977 USDC, ONE payment): results from 20 agent tools in one call - model-quote, weather, tx-receipt, web-read, utility, crypto-price, base-gas, x402-preflight, text-verdict, mining-estimate, wallet-balance, PayGuard, bundle, hyperliquid-scan, polymarket-edge, package-verdict, sanctions-check, bandwidth-stack, faucet-rotation, token-verdict. Sum of the 20 individual prices, one x402 settlement. Params city, symbol optional. No free samples."),
 
 }
 
@@ -399,6 +401,7 @@ PRICES = {
     "/v1/agentbook/verified": "3.50",
     "/v1/agentbook/api-pro": "3.50",
     "/v1/agentbook/api-team": "19.00",
+    "/v1/bundle-all": "0.0977",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -8517,6 +8520,79 @@ async def web_read(url: str = Query(...)):
         return {"url":url,"title":title,"text":text[:8000],"chars":min(len(text),8000),"truncated":len(text)>8000,"price_note":"$0.0025 - half median web-data price"}
     except ValueError as e: return JSONResponse(status_code=400,content={"error":str(e)})
     except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+
+
+# --- One-payment all-tools bundle ($0.0977 = sum of 20 tool prices) ---
+# One x402 settlement for THIS route. Bazaar/Agentic.Market indexing is
+# per resource URL: this settlement indexes /v1/bundle-all; it does not
+# by itself create separate Bazaar listings for the 20 individual routes
+# (those index on their own first CDP-settled paid call). Results below
+# are the real handler outputs, gathered concurrently; a failing tool
+# is reported per-section, not fatal unless all fail.
+_BUNDLE_ALL_TOOLS = [
+    ("/v1/model-quote", "0.0007"), ("/v1/weather", "0.0025"),
+    ("/v1/tx-receipt", "0.0025"), ("/v1/web-read", "0.0025"),
+    ("/v1/utility", "0.0025"), ("/v1/crypto-price", "0.0035"),
+    ("/v1/base-gas", "0.0035"), ("/v1/x402-preflight", "0.0035"),
+    ("/v1/text-verdict", "0.0035"), ("/v1/mining-estimate", "0.0035"),
+    ("/v1/wallet-balance", "0.0035"), ("/v1/payguard", "0.007"),
+    ("/v1/bundle", "0.007"), ("/v1/hyperliquid-scan", "0.007"),
+    ("/v1/polymarket-edge", "0.007"), ("/v1/package-verdict", "0.007"),
+    ("/v1/sanctions-check", "0.007"), ("/v1/bandwidth-stack", "0.007"),
+    ("/v1/faucet-rotation", "0.007"), ("/v1/token-verdict", "0.01"),
+]
+
+@app.get("/v1/bundle-all")
+async def bundle_all(request: Request,
+                     city: str = Query("Toronto", description="City for weather result"),
+                     symbol: str = Query("BTC", description="Crypto symbol for price/bundle results")):
+    _weather_url = BASE_URL + "/v1/weather?city=" + city
+    calls = {
+        "/v1/model-quote": model_quote(task="chat", input_tokens=10000, output_tokens=2000),
+        "/v1/weather": weather(city=city, lat=None, lon=None),
+        "/v1/tx-receipt": tx_receipt(tx="0x400fa437ef4a1d165f6588050d70a0669a67f291d833fe329019328bbfb50ee0"),
+        "/v1/web-read": web_read(url="https://example.com"),
+        "/v1/utility": utility(request=request, text="hello"),
+        "/v1/crypto-price": crypto_price(symbol=symbol),
+        "/v1/base-gas": base_gas(chain="base"),
+        "/v1/x402-preflight": x402_preflight(url=_weather_url),
+        "/v1/text-verdict": text_verdict(text="hello"),
+        "/v1/mining-estimate": mining_estimate(khs=4, watts=45),
+        "/v1/wallet-balance": wallet_balance(address=PAY_TO),
+        "/v1/payguard": payguard(url=_weather_url, expected_price_usd=0.0025, expected_pay_to=None),
+        "/v1/bundle": bundle(symbol=symbol, address=None),
+        "/v1/hyperliquid-scan": hyperliquid_scan(min_volume_usd=1000000, limit=10),
+        "/v1/polymarket-edge": polymarket_edge(slug=None, size_usd=100),
+        "/v1/package-verdict": package_verdict(ecosystem="npm", name="react", version=None),
+        "/v1/sanctions-check": sanctions_check(name="John Smith", wallet=""),
+        "/v1/bandwidth-stack": bandwidth_stack(device="laptop"),
+        "/v1/faucet-rotation": faucet_rotation(timezone="America/Toronto"),
+        "/v1/token-verdict": token_verdict(chain="base", address=USDC_BASE),
+    }
+    gathered = await asyncio.gather(*calls.values(), return_exceptions=True)
+    results, errors = {}, {}
+    for path, res in zip(calls.keys(), gathered):
+        if isinstance(res, Exception):
+            errors[path] = f"{type(res).__name__}: {str(res)[:160]}"
+        elif isinstance(res, JSONResponse):
+            try:
+                errors[path] = res.body.decode("utf-8", "ignore")[:300]
+            except Exception:
+                errors[path] = f"HTTP {res.status_code}"
+        else:
+            results[path] = res
+    if not results:
+        return JSONResponse(status_code=502, content={"error": "all bundle tools failed", "errors": errors})
+    out = {"service": "Revolution Agent API - all-tools bundle",
+           "bundle_price_usdc": "0.0977",
+           "tools_included": len(_BUNDLE_ALL_TOOLS),
+           "tools_succeeded": len(results),
+           "included": [{"path": p, "price_usdc": pr} for p, pr in _BUNDLE_ALL_TOOLS],
+           "results": results,
+           "note": "One payment, one settlement for /v1/bundle-all. Individual routes remain available at their own prices."}
+    if errors:
+        out["errors"] = errors
+    return out
 
 @app.get("/robots.txt", response_class=PlainTextResponse, tags=["discovery"])
 async def robots_txt():
