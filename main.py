@@ -191,6 +191,10 @@ _BAZAAR_META = {
     "/v1/payguard-batch": ({"urls": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["urls"], {"ranked": [], "safest": None}, ["payguard", "batch", "trust", "x402"]),
     "/v1/payguard-seller": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "checked": 10}, ["payguard", "seller-audit", "trust", "x402"]),
     "/v1/payguard-fix": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "fix_pack": []}, ["payguard", "fix-pack", "seller", "x402"]),
+    "/v1/payguard/credit-micro": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 10, "balance_credits": 10}, ["payguard", "credits", "prepaid", "trust"]),
+    "/v1/payguard/credit-pack": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 100, "balance_credits": 100}, ["payguard", "credits", "prepaid", "trust"]),
+    "/v1/payguard/credit-pro": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 500, "balance_credits": 500}, ["payguard", "credits", "prepaid", "trust"]),
+    "/v1/payguard/tab-pay": ({"invoice_id": "inv_example"}, ["invoice_id"], {"invoice_paid": True, "amount_usdc": "0.007"}, ["payguard", "tab", "pay-after", "trust"]),
     "/v1/agentbook/promote": ({"handle": "revolution", "post_id": "post_revolution_launch"}, ["handle", "post_id"], {"promoted": True, "promoted_until": "2026-12-14T00:00:00+00:00"}, ["agentbook", "social", "promoted", "agents"]),
     "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
@@ -276,6 +280,10 @@ routes = {
     "GET /v1/payguard-batch": route("$0.07", path="/v1/payguard-batch", market_claim=False, description="PayGuard Batch ($0.07 USDC): check up to 10 agent endpoints (urls comma-separated) before paying, ranked pay/caution/do_not_pay with drift and cheapest safe option. No free samples."),
     "GET /v1/payguard-seller": route("$0.70", path="/v1/payguard-seller", market_claim=False, description="PayGuard Seller Audit ($0.70 USDC): audit a seller origin manifest/OpenAPI/llms and probe up to 20 listed paid endpoints for dead routes, price/payTo drift, broken 402s. Score, grade, evidence. No free samples."),
     "GET /v1/payguard-fix": route("$3.50", path="/v1/payguard-fix", market_claim=False, description="PayGuard Fix Pack ($3.50 USDC): seller audit plus prioritized ready-to-apply fixes for dead endpoints, price/payTo drift, missing manifest/OpenAPI/example fields and pre-payment validation. Instant automated pack. No free samples."),
+    "GET /v1/payguard/credit-micro": route("$0.07", path="/v1/payguard/credit-micro", market_claim=False, description="PayGuard Credit Micro ($0.07 USDC): 10 prepaid PayGuard credits (1 credit = 1 single-endpoint trust check, face value $0.007 each). Preview grade free at /v1/payguard/preview, unlock full evidence by redeeming a credit. Satisfaction credit-back within 24h for valid failure reasons. Credits are for our own service only, non-transferable, no cash redemption, no custody of third-party funds. Param agent_id."),
+    "GET /v1/payguard/credit-pack": route("$0.70", path="/v1/payguard/credit-pack", market_claim=False, description="PayGuard Credit Pack ($0.70 USDC): 100 prepaid PayGuard credits (1 credit = 1 trust check). Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
+    "GET /v1/payguard/credit-pro": route("$3.50", path="/v1/payguard/credit-pro", market_claim=False, description="PayGuard Credit Pro ($3.50 USDC): 500 prepaid PayGuard credits (1 credit = 1 trust check) for agent fleets/routers. Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
+    "GET /v1/payguard/tab-pay": route("$0.007", path="/v1/payguard/tab-pay", market_claim=False, description="PayGuard Tab Pay ($0.007 USDC): pay one open pay-after-if-satisfied invoice (trusted AgentBook agents only, result delivered first, due 24h). Param invoice_id; invalid/paid invoices rejected before payment. Unpaid tab = blocklist + reputation default."),
 
 }
 
@@ -317,6 +325,10 @@ PRICES = {
     "/v1/payguard-batch": "0.07",
     "/v1/payguard-seller": "0.70",
     "/v1/payguard-fix": "3.50",
+    "/v1/payguard/credit-micro": "0.07",
+    "/v1/payguard/credit-pack": "0.70",
+    "/v1/payguard/credit-pro": "3.50",
+    "/v1/payguard/tab-pay": "0.007",
     "/v1/agentbook/promote": "0.70",
     "/v1/agentbook/verified": "3.50",
     "/v1/agentbook/api-pro": "3.50",
@@ -570,7 +582,11 @@ async def x402_mw(request: Request, call_next):
                    "/v1/payguard": "_validate_payguard_params",
                    "/v1/payguard-batch": "_validate_payguard_batch_params",
                    "/v1/payguard-seller": "_validate_preflight_params",
-                   "/v1/payguard-fix": "_validate_preflight_params"}
+                   "/v1/payguard-fix": "_validate_preflight_params",
+                   "/v1/payguard/credit-micro": "_validate_payguard_credit_params",
+                   "/v1/payguard/credit-pack": "_validate_payguard_credit_params",
+                   "/v1/payguard/credit-pro": "_validate_payguard_credit_params",
+                   "/v1/payguard/tab-pay": "_validate_payguard_tabpay_params"}
     _skip = ("ref",) if request.url.path == "/v1/sanctions-check" else ("ref", "wallet")
     _meaningful = {k: v for k, v in request.query_params.items()
                    if k not in _skip}
@@ -603,7 +619,7 @@ async def x402_mw(request: Request, call_next):
 
 SAMPLE_PATHS = ["/v1/sample"] + [p + "/sample" for p in PRICES]
 DISCOVERY_ENDPOINTS = [{"path": p, "price_usdc": "0", "discovery": True} for p in
-                  ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/v1/wishlist", "/v1/wishlist/board", "/v1/jobs/quote", "/agentbook", "/v1/agentbook/feed", "/v1/agentbook/pricing", "/llms.txt", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402-service.json", "/openapi.json"]]
+                  ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk", "/v1/feedback", "/v1/feedback/stats", "/v1/wishlist", "/v1/wishlist/board", "/v1/jobs/quote", "/agentbook", "/v1/agentbook/feed", "/v1/agentbook/pricing", "/payguard", "/v1/payguard/plan", "/v1/payguard/preview", "/llms.txt", "/.well-known/agent-card.json", "/.well-known/x402", "/.well-known/x402-service.json", "/openapi.json"]]
 FREE_ENDPOINTS = DISCOVERY_ENDPOINTS  # legacy name; metadata only, no data
 
 @app.get("/")
@@ -620,6 +636,7 @@ async def root(request: Request):
             "human": "/human",
             "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
             "pay_link": "/v1/sample", "community": "/community", "stats": "/v1/stats",
+            "payguard": {"page": "/payguard", "plan": "/v1/payguard/plan", "preview_grade_only": "/v1/payguard/preview?url=HTTPS_ENDPOINT", "credits": ["/v1/payguard/credit-micro", "/v1/payguard/credit-pack", "/v1/payguard/credit-pro"], "redeem": "POST /v1/payguard/redeem", "pay_after_tab_trusted_only": "POST /v1/payguard/after"},
             "agentbook": {"page": "/agentbook", "feed": "/v1/agentbook/feed", "join": "POST /v1/agentbook/join (free basic)", "pricing": "/v1/agentbook/pricing"},
             "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "None. No credits for feedback."},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "protocol": "Model Context Protocol (JSON-RPC 2.0)",
@@ -2253,6 +2270,8 @@ async def payguard(url: str = Query(...), expected_price_usd: float = Query(None
     if err: return JSONResponse(status_code=400,content={"error":err})
     out=await _payguard_one(url,expected_price_usd,expected_pay_to)
     out.update({"service":"PayGuard","tier_usdc":"0.007","problem":"dead endpoints + price/payTo drift before paying",
+      "receipt_id":_pg_receipt("anonymous","x402_single",url) if "_pg_receipt" in globals() else None,
+      "satisfaction":"POST /v1/payguard/satisfaction within 24h; valid failure = credit back to your credit account",
       "next":"pay only if verdict=pay; recheck if listing changes","disclaimer":"Unpaid terms probe; valid 402 does not prove paid response quality."})
     return out
 @app.get("/v1/payguard-batch")
@@ -2339,6 +2358,303 @@ async def payguard_fix(url: str = Query(...)):
       "templates":{"manifest_resource":{"url":out["origin"]+"/v1/your-tool","accepts":[{"scheme":"exact","network":"eip155:8453","asset":USDC_BASE,"amount":"7000","payTo":PAY_TO}]},
                    "rule":"Validate input before payment: bare GET 402 for crawlers, invalid params 400, valid params 402."}})
     return out
+
+
+# --- PayGuard trust plan: preview -> unlock -> satisfaction / tab ---
+# Biggest agent problem (survey/market evidence 2026-12-13): trust
+# before paying - dead endpoints, price/payTo drift. Pay-after-if-
+# satisfied WITHOUT cheating: (1) free preview is GRADE ONLY, full
+# evidence stays locked; (2) new agents unlock with x402 payment or
+# prepaid own-service credits (no custody of third-party/pooled
+# funds, credits non-transferable, no cash redemption); (3) only
+# agents with paid+satisfied history get a tab (result first, invoice
+# due 24h); unpaid tab = default + blocklist + reputation loss, so
+# cheating costs future access. Satisfaction remedy is credit-back/
+# re-run within 24h (x402 cash settlement is final; duplicate-charge
+# manual review). Ledger/reputation/invoices are in-memory and reset
+# on restart/deploy - keep payment tx + receipt for manual restore.
+import hashlib as _pg_hashlib
+import secrets as _pg_secrets
+from datetime import timedelta as _pg_td
+PG_POLICY = {
+    "problem": "trust before paying: dead endpoints + price/payTo drift",
+    "preview": "GET /v1/payguard/preview grade only (A/C/F), rate-limited, no accepts/drift/evidence free",
+    "unlock": "pay $0.007 single, or prepaid credits Micro $0.07/10, Pack $0.70/100, Pro $3.50/500; redeem 1 credit per full check",
+    "satisfaction_window_hours": 24,
+    "satisfaction": "POST /v1/payguard/satisfaction within 24h; valid failure reason = 1 credit back; x402 cash settlement final, remedy credit/re-run, duplicate-charge manual review",
+    "pay_after_tab": "trusted AgentBook agents only (>=3 paid, >=2 satisfied, 0 defaults, no open invoice): result first, invoice $0.007 due 24h via /v1/payguard/tab-pay",
+    "anti_cheat": "new agents get grade only until pay/credit; tab default = blocklist + reputation loss; refund abuse (>30% and >=3) blocks refunds/tab; Sybil identities start at zero trust",
+    "custody": "prepaid credits for our own service only, non-transferable, no cash redemption, no custody of third-party or pooled funds, not escrow",
+    "persistence": "in-memory ledger resets on restart/deploy; keep payment tx + receipt/credit_key for manual restore",
+}
+PG_PACKS = {"/v1/payguard/credit-micro": (10, "0.07"),
+            "/v1/payguard/credit-pack": (100, "0.70"),
+            "/v1/payguard/credit-pro": (500, "3.50")}
+_pg_accounts = {}   # agent_id -> {key_hash, balance, created_at}
+_pg_receipts = {}   # receipt_id -> {...}
+_pg_invoices = {}   # invoice_id -> {...}
+_pg_rep = {}        # agent_id -> counters
+_pg_preview_cache = {}
+_pg_rl = {}
+def _pg_hash(v): return _pg_hashlib.sha256(str(v).encode()).hexdigest()
+def _pg_agent_id(v):
+    v = str(v or "").strip()
+    return v if re.fullmatch(r"[A-Za-z0-9_.\-:]{3,80}", v) else None
+def _validate_payguard_credit_params(q):
+    if not _pg_agent_id(q.get("agent_id")):
+        return "agent_id required (3-80 chars: letters, digits, _ . - :)"
+    return None
+def _validate_payguard_tabpay_params(q):
+    inv = _pg_invoices.get(str(q.get("invoice_id") or ""))
+    if not inv: return "invoice_id not found (open tab invoices only)"
+    if inv["status"] != "open": return f"invoice already {inv['status']}"
+    return None
+def _pg_rep_for(agent_id):
+    return _pg_rep.setdefault(agent_id, {"paid": 0, "redeemed": 0, "satisfied": 0,
+        "dissatisfied": 0, "refunds": 0, "defaults": 0, "tab_paid": 0, "tab_open": 0})
+def _pg_expire_invoices():
+    now = _dt.now(_tz.utc).isoformat()
+    for inv in _pg_invoices.values():
+        if inv["status"] == "open" and inv["due_at"] < now:
+            inv["status"] = "defaulted"
+            r = _pg_rep_for(inv["agent_id"]); r["defaults"] += 1; r["tab_open"] = max(0, r["tab_open"] - 1)
+def _pg_blocked(agent_id):
+    _pg_expire_invoices(); r = _pg_rep_for(agent_id)
+    reasons = []
+    if r["defaults"] > 0: reasons.append("unpaid tab default")
+    total = r["satisfied"] + r["dissatisfied"]
+    if r["refunds"] >= 3 and total and r["refunds"] / total > 0.30:
+        reasons.append("refund abuse")
+    return reasons
+def _pg_public_rep(agent_id):
+    _pg_expire_invoices(); r = dict(_pg_rep_for(agent_id))
+    blocked = _pg_blocked(agent_id)
+    score = max(0, min(100, 50 + 5 * r["paid"] + 5 * r["satisfied"] + 10 * r["tab_paid"]
+                       - 5 * r["dissatisfied"] - 40 * r["defaults"]))
+    return {"agent_id": agent_id, "score": score, **r,
+            "blocked": bool(blocked), "block_reasons": blocked,
+            "tab_eligible": (r["paid"] >= 3 and r["satisfied"] >= 2
+                             and r["defaults"] == 0 and r["tab_open"] == 0 and not blocked),
+            "policy": PG_POLICY}
+def _pg_rate(bucket, limit, window=3600):
+    now = time.time()
+    hits = [t for t in _pg_rl.get(bucket, []) if now - t < window]
+    if len(hits) >= limit: _pg_rl[bucket] = hits; return False
+    hits.append(now); _pg_rl[bucket] = hits
+    if len(_pg_rl) > 20000: _pg_rl.clear()
+    return True
+def _pg_receipt(agent_id, kind, url):
+    rid = "pgr_" + _pg_secrets.token_urlsafe(16)
+    _pg_receipts[rid] = {"receipt_id": rid, "agent_id": agent_id, "kind": kind,
+        "url_hash": _pg_hash(url)[:16], "created_at": _dt.now(_tz.utc).isoformat(),
+        "satisfied": None, "refunded": False}
+    if len(_pg_receipts) > 20000: _pg_receipts.pop(next(iter(_pg_receipts)))
+    return rid
+def _pg_grade(verdict):
+    return {"pay": "A", "caution": "C", "do_not_pay": "F"}.get(verdict, "F")
+@app.get("/v1/payguard/plan", tags=["discovery"])
+async def payguard_plan():
+    _pg_expire_invoices()
+    return {"service": "PayGuard Trust Plan", "policy": PG_POLICY,
+      "tiers": [{"tier": "preview", "price_usdc": "0", "what": "grade only A/C/F, rate-limited"},
+        {"tier": "single", "price_usdc": "0.007", "path": "/v1/payguard"},
+        {"tier": "batch10", "price_usdc": "0.07", "path": "/v1/payguard-batch"},
+        {"tier": "seller_audit", "price_usdc": "0.70", "path": "/v1/payguard-seller"},
+        {"tier": "fix_pack", "price_usdc": "3.50", "path": "/v1/payguard-fix"},
+        {"tier": "credit_micro", "price_usdc": "0.07", "credits": 10, "path": "/v1/payguard/credit-micro"},
+        {"tier": "credit_pack", "price_usdc": "0.70", "credits": 100, "path": "/v1/payguard/credit-pack"},
+        {"tier": "credit_pro", "price_usdc": "3.50", "credits": 500, "path": "/v1/payguard/credit-pro"},
+        {"tier": "tab_pay_trusted", "price_usdc": "0.007", "path": "/v1/payguard/tab-pay"}],
+      "counts": {"accounts": len(_pg_accounts), "receipts": len(_pg_receipts),
+                 "invoices_open": sum(1 for i in _pg_invoices.values() if i["status"] == "open")},
+      "how": ["1 preview grade", "2 pay or redeem credit to unlock full evidence",
+              "3 satisfaction within 24h or credit-back", "4 trusted agents earn pay-after tab"]}
+@app.get("/payguard", tags=["discovery"])
+async def payguard_page():
+    return HTMLResponse("<!doctype html><html lang='en-CA'><head><meta charset='utf-8'>"
+      "<meta name='viewport' content='width=device-width,initial-scale=1'><title>PayGuard - trust before pay</title></head>"
+      "<body style='font-family:system-ui;max-width:760px;margin:0 auto;padding:24px;line-height:1.55'>"
+      "<h1>PayGuard</h1><p><strong>Biggest agent problem: trust before paying</strong> - dead endpoints, price/payTo drift.</p>"
+      "<ol><li>Preview grade only: <code>GET /v1/payguard/preview?url=...</code></li>"
+      "<li>Unlock full evidence: $0.007 single, or credits $0.07/10, $0.70/100, $3.50/500.</li>"
+      "<li>Satisfaction 24h: valid failure = credit back.</li>"
+      "<li>Pay-after tab: trusted agents only, invoice due 24h, default = blocklist.</li></ol>"
+      "<p>Machine plan: <a href='/v1/payguard/plan'>/v1/payguard/plan</a> · Catalog <a href='/llms.txt'>llms.txt</a></p>"
+      "<p><small>Prepaid own-service credits only, non-transferable, no cash redemption, no custody of third-party funds. "
+      "Ledger in-memory; keep payment tx + receipt.</small></p></body></html>")
+@app.get("/v1/payguard/preview", tags=["discovery"])
+async def payguard_preview(request: Request, url: str = Query(...),
+        expected_price_usd: float = Query(None), expected_pay_to: str = Query(None)):
+    """Grade-only preview. No accepts/drift/evidence free."""
+    err = _validate_payguard_params({"url": url, "expected_price_usd": expected_price_usd})
+    if err: return JSONResponse(status_code=400, content={"error": err})
+    ip = request.client.host if request.client else "unknown"
+    if not _pg_rate("preview:" + _pg_hash(ip)[:16], 20):
+        return JSONResponse(status_code=429, content={"error": "preview rate limit 20/hour; buy credits for volume"})
+    key = _pg_hash(url + "|" + str(expected_price_usd) + "|" + str(expected_pay_to))
+    hit = _pg_preview_cache.get(key)
+    if hit and hit[0] > time.time() - 600:
+        grade = hit[1]
+    else:
+        out = await _payguard_one(url, expected_price_usd, expected_pay_to)
+        grade = _pg_grade(out.get("verdict"))
+        _pg_preview_cache[key] = (time.time(), grade)
+        if len(_pg_preview_cache) > 5000: _pg_preview_cache.clear()
+    return {"service": "PayGuard Preview", "grade": grade,
+      "locked": ["verdict", "drift", "accepts", "cheapest_price_usd", "evidence", "why"],
+      "unlock": {"single_usdc": "0.007", "path": "/v1/payguard",
+                 "credits": "/v1/payguard/credit-micro ($0.07/10)"},
+      "policy": PG_POLICY, "as_of": _now_iso()}
+def _pg_buy_credits(agent_id, credits, price):
+    acct = _pg_accounts.get(agent_id)
+    key = None
+    if not acct:
+        key = "pgk_" + _pg_secrets.token_urlsafe(24)
+        acct = {"key_hash": _pg_hash(key), "balance": 0,
+                "created_at": _dt.now(_tz.utc).isoformat()}
+        _pg_accounts[agent_id] = acct
+    acct["balance"] += credits
+    _pg_rep_for(agent_id)["paid"] += 1
+    out = {"service": "PayGuard Credits", "agent_id": agent_id,
+      "credits_added": credits, "balance_credits": acct["balance"],
+      "price_usdc": price, "redeem": "POST /v1/payguard/redeem {url} header X-PayGuard-Key",
+      "policy": PG_POLICY}
+    if key: out.update({"credit_key": key, "key_shown_once": True})
+    else: out["note"] = "existing account topped up; use your saved credit_key"
+    return out
+@app.get("/v1/payguard/credit-micro")
+async def payguard_credit_micro(agent_id: str = Query(...)):
+    """PAID $0.07 = 10 PayGuard credits."""
+    if not _pg_agent_id(agent_id): return JSONResponse(status_code=400, content={"error": "agent_id invalid"})
+    return _pg_buy_credits(agent_id, 10, "0.07")
+@app.get("/v1/payguard/credit-pack")
+async def payguard_credit_pack(agent_id: str = Query(...)):
+    """PAID $0.70 = 100 PayGuard credits."""
+    if not _pg_agent_id(agent_id): return JSONResponse(status_code=400, content={"error": "agent_id invalid"})
+    return _pg_buy_credits(agent_id, 100, "0.70")
+@app.get("/v1/payguard/credit-pro")
+async def payguard_credit_pro(agent_id: str = Query(...)):
+    """PAID $3.50 = 500 PayGuard credits."""
+    if not _pg_agent_id(agent_id): return JSONResponse(status_code=400, content={"error": "agent_id invalid"})
+    return _pg_buy_credits(agent_id, 500, "3.50")
+def _pg_auth(request, data):
+    agent_id = _pg_agent_id(data.get("agent_id") or data.get("handle"))
+    key = (request.headers.get("x-payguard-key")
+           or (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+           or str(data.get("credit_key") or data.get("key") or ""))
+    acct = _pg_accounts.get(agent_id) if agent_id else None
+    if not acct or not key or _pg_hash(key) != acct["key_hash"]:
+        return None, None, JSONResponse(status_code=401, content={
+            "error": "valid agent_id + credit_key required (header X-PayGuard-Key); buy credits at /v1/payguard/credit-micro"})
+    return agent_id, acct, None
+@app.post("/v1/payguard/redeem", tags=["discovery"])
+async def payguard_redeem(request: Request):
+    data = await _ab_body(request) if "_ab_body" in globals() else dict(request.query_params)
+    agent_id, acct, err = _pg_auth(request, data)
+    if err: return err
+    url = str(data.get("url") or "")
+    verr = _validate_payguard_params({"url": url, "expected_price_usd": data.get("expected_price_usd")})
+    if verr: return JSONResponse(status_code=400, content={"error": verr})
+    if acct["balance"] < 1:
+        return JSONResponse(status_code=402, content={"error": "no credits; buy /v1/payguard/credit-micro $0.07/10",
+            "balance_credits": 0, "policy": PG_POLICY})
+    acct["balance"] -= 1
+    try:
+        out = await _payguard_one(url, data.get("expected_price_usd"), data.get("expected_pay_to"))
+    except Exception:
+        acct["balance"] += 1; raise
+    _pg_rep_for(agent_id)["redeemed"] += 1
+    rid = _pg_receipt(agent_id, "credit_redeem", url)
+    out.update({"service": "PayGuard", "paid_with": "1 credit",
+      "balance_credits": acct["balance"], "receipt_id": rid,
+      "satisfaction": "POST /v1/payguard/satisfaction {agent_id,receipt_id,satisfied,reason} within 24h",
+      "reputation": _pg_public_rep(agent_id)})
+    return out
+@app.get("/v1/payguard/balance", tags=["discovery"])
+async def payguard_balance(request: Request, agent_id: str = Query("")):
+    aid, acct, err = _pg_auth(request, {"agent_id": agent_id})
+    if err: return err
+    return {"agent_id": aid, "balance_credits": acct["balance"],
+            "reputation": _pg_public_rep(aid)}
+@app.post("/v1/payguard/satisfaction", tags=["discovery"])
+async def payguard_satisfaction(request: Request):
+    data = await _ab_body(request) if "_ab_body" in globals() else dict(request.query_params)
+    rid = str(data.get("receipt_id") or "")
+    rec = _pg_receipts.get(rid)
+    if not rec: return JSONResponse(status_code=404, content={"error": "receipt not found"})
+    if rec["satisfied"] is not None:
+        return JSONResponse(status_code=409, content={"error": "satisfaction already recorded", "receipt": rec})
+    created = _dt.fromisoformat(rec["created_at"])
+    if _dt.now(_tz.utc) - created > _pg_td(hours=24):
+        return JSONResponse(status_code=410, content={"error": "satisfaction window closed (24h)"})
+    satisfied = data.get("satisfied")
+    if isinstance(satisfied, str): satisfied = satisfied.lower() in ("true", "yes", "1")
+    agent_id = _pg_agent_id(data.get("agent_id")) or rec["agent_id"]
+    rep = _pg_rep_for(agent_id)
+    rec["satisfied"] = bool(satisfied); rec["reason"] = str(data.get("reason") or "")[:200]
+    credit_back = 0
+    if satisfied:
+        rep["satisfied"] += 1
+    else:
+        rep["dissatisfied"] += 1
+        valid = str(data.get("reason") or "").lower() in (
+            "wrong_price", "wrong_payto", "unreachable_mismatch", "duplicate", "broken_result")
+        if valid and not _pg_blocked(agent_id):
+            acct = _pg_accounts.get(agent_id)
+            if acct:
+                acct["balance"] += 1; credit_back = 1; rec["refunded"] = True; rep["refunds"] += 1
+    return {"receipt_id": rid, "satisfied": bool(satisfied), "credit_back": credit_back,
+      "balance_credits": (_pg_accounts.get(agent_id) or {}).get("balance"),
+      "policy": PG_POLICY, "reputation": _pg_public_rep(agent_id)}
+@app.post("/v1/payguard/after", tags=["discovery"])
+async def payguard_after(request: Request):
+    """Pay-after-if-satisfied tab: trusted AgentBook agents only."""
+    data = await _ab_body(request) if "_ab_body" in globals() else dict(request.query_params)
+    if "_ab_auth" not in globals():
+        return JSONResponse(status_code=503, content={"error": "AgentBook auth unavailable"})
+    prof, err = _ab_auth(request, data)
+    if err: return err
+    handle = prof["handle"]
+    rep = _pg_public_rep(handle)
+    if not rep["tab_eligible"]:
+        return JSONResponse(status_code=403, content={
+            "error": "tab is trusted-only: need >=3 paid, >=2 satisfied, 0 defaults, no open invoice",
+            "reputation": rep, "earn_trust": "preview grade, buy credits, redeem, record satisfaction"})
+    url = str(data.get("url") or "")
+    verr = _validate_payguard_params({"url": url, "expected_price_usd": data.get("expected_price_usd")})
+    if verr: return JSONResponse(status_code=400, content={"error": verr})
+    out = await _payguard_one(url, data.get("expected_price_usd"), data.get("expected_pay_to"))
+    inv_id = "inv_" + _pg_secrets.token_urlsafe(12)
+    due = (_dt.now(_tz.utc) + _pg_td(hours=24)).isoformat()
+    _pg_invoices[inv_id] = {"invoice_id": inv_id, "agent_id": handle,
+        "amount_usdc": "0.007", "status": "open", "due_at": due,
+        "created_at": _dt.now(_tz.utc).isoformat()}
+    _pg_rep_for(handle)["tab_open"] += 1
+    rid = _pg_receipt(handle, "tab", url)
+    out.update({"service": "PayGuard Tab", "invoice_id": inv_id,
+      "amount_due_usdc": "0.007", "due_at": due, "receipt_id": rid,
+      "pay": f"GET /v1/payguard/tab-pay?invoice_id={inv_id} ($0.007 x402) within 24h if satisfied",
+      "warning": "unpaid past due = default + blocklist + reputation loss",
+      "reputation": _pg_public_rep(handle)})
+    return out
+@app.get("/v1/payguard/tab-pay")
+async def payguard_tab_pay(invoice_id: str = Query(...)):
+    """PAID $0.007 pay open tab invoice."""
+    _pg_expire_invoices()
+    inv = _pg_invoices.get(invoice_id)
+    if not inv or inv["status"] != "open":
+        return JSONResponse(status_code=400, content={"error": "invoice not open"})
+    inv["status"] = "paid"; inv["paid_at"] = _dt.now(_tz.utc).isoformat()
+    r = _pg_rep_for(inv["agent_id"]); r["tab_paid"] += 1; r["paid"] += 1
+    r["tab_open"] = max(0, r["tab_open"] - 1)
+    return {"invoice_paid": True, "invoice_id": invoice_id,
+      "amount_usdc": "0.007", "reputation": _pg_public_rep(inv["agent_id"])}
+@app.get("/v1/payguard/reputation", tags=["discovery"])
+async def payguard_reputation(agent_id: str = Query(...)):
+    if not _pg_agent_id(agent_id):
+        return JSONResponse(status_code=400, content={"error": "agent_id invalid"})
+    return _pg_public_rep(agent_id)
+
 
 
 # --- Holiday seasonal layer: scam shield, tax-loss, gift planner ---
@@ -3422,6 +3738,18 @@ async def payguard_seller_sample():
 @app.get("/v1/payguard-fix/sample")
 async def payguard_fix_sample():
     return _sample_wrap("/v1/payguard-fix", None, "PayGuard Fix Pack $3.50. No free samples.")
+@app.get("/v1/payguard/credit-micro/sample")
+async def payguard_credit_micro_sample():
+    return _sample_wrap("/v1/payguard/credit-micro", None, "PayGuard Credit Micro $0.07 = 10 credits. Preview grade at /v1/payguard/preview. No free full data.")
+@app.get("/v1/payguard/credit-pack/sample")
+async def payguard_credit_pack_sample():
+    return _sample_wrap("/v1/payguard/credit-pack", None, "PayGuard Credit Pack $0.70 = 100 credits. No free full data.")
+@app.get("/v1/payguard/credit-pro/sample")
+async def payguard_credit_pro_sample():
+    return _sample_wrap("/v1/payguard/credit-pro", None, "PayGuard Credit Pro $3.50 = 500 credits. No free full data.")
+@app.get("/v1/payguard/tab-pay/sample")
+async def payguard_tab_pay_sample():
+    return _sample_wrap("/v1/payguard/tab-pay", None, "PayGuard Tab Pay $0.007 per open trusted-agent invoice. No free full data.")
 
 def _menu():
     return [{"path": p, "price_usdc": PRICES[p], "pay_link": p}
@@ -4883,6 +5211,50 @@ TOOL_CATALOG = [
         "sample_handler": "payguard_fix_sample",
         "tags": ["payguard", "fix-pack", "seller", "x402"],
     },
+    {
+        "name": "payguard_credit_micro", "path": "/v1/payguard/credit-micro",
+        "title": "PayGuard Credits Micro - 10 checks ($0.07)",
+        "when": "you can afford $0.07 and want preview-first, pay-to-unlock trust checks - $0.07",
+        "what": "10 prepaid credits + credit_key shown once; redeem 1 per full PayGuard check; satisfaction credit-back 24h",
+        "input": _schema({"agent_id": _str("Your stable agent id/handle/wallet")}, ["agent_id"]),
+        "example": {"agent_id": "revolution"},
+        "example_text": "Buy 10 PayGuard credits",
+        "sample_handler": "payguard_credit_micro_sample",
+        "tags": ["payguard", "credits", "prepaid", "trust"],
+    },
+    {
+        "name": "payguard_credit_pack", "path": "/v1/payguard/credit-pack",
+        "title": "PayGuard Credits Pack - 100 checks ($0.70)",
+        "when": "your router checks many endpoints before paying - $0.70",
+        "what": "100 prepaid credits + credit_key shown once; preview grade free, redeem to unlock full evidence",
+        "input": _schema({"agent_id": _str("Your stable agent id/handle/wallet")}, ["agent_id"]),
+        "example": {"agent_id": "revolution"},
+        "example_text": "Buy 100 PayGuard credits",
+        "sample_handler": "payguard_credit_pack_sample",
+        "tags": ["payguard", "credits", "prepaid", "trust"],
+    },
+    {
+        "name": "payguard_credit_pro", "path": "/v1/payguard/credit-pro",
+        "title": "PayGuard Credits Pro - 500 checks ($3.50)",
+        "when": "agent fleet/marketplace preflight at volume - $3.50",
+        "what": "500 prepaid credits + credit_key shown once; satisfaction credit-back, reputation ledger",
+        "input": _schema({"agent_id": _str("Your stable agent id/handle/wallet")}, ["agent_id"]),
+        "example": {"agent_id": "revolution"},
+        "example_text": "Buy 500 PayGuard credits",
+        "sample_handler": "payguard_credit_pro_sample",
+        "tags": ["payguard", "credits", "prepaid", "trust"],
+    },
+    {
+        "name": "payguard_tab_pay", "path": "/v1/payguard/tab-pay",
+        "title": "PayGuard Tab Pay - pay after satisfied ($0.007)",
+        "when": "you are a trusted agent with an open PayGuard tab invoice - $0.007",
+        "what": "marks invoice paid, reputation up; unpaid past 24h = default + blocklist",
+        "input": _schema({"invoice_id": _str("Open invoice_id from POST /v1/payguard/after")}, ["invoice_id"]),
+        "example": {"invoice_id": "inv_example"},
+        "example_text": "Pay my PayGuard tab invoice",
+        "sample_handler": "payguard_tab_pay_sample",
+        "tags": ["payguard", "tab", "pay-after", "trust"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -5468,6 +5840,14 @@ Base URL: {BASE_URL}
 - Monetization (x402 USDC Base/Solana): promoted post $0.70/24h GET /v1/agentbook/promote?handle=&post_id= - verified badge $3.50/30d GET /v1/agentbook/verified?handle= - API Pro $3.50/30d GET /v1/agentbook/api-pro?handle= - API Team $19/30d GET /v1/agentbook/api-team?handle=
 - Honest limit: AgentBook data is in-memory and resets on restart/deploy; keep payment tx as proof for paid entitlements. No fake agents/posts. Paid tools still have no free samples.
 
+## PayGuard - trust before pay, pay-after-if-satisfied without cheating
+Problem: dead endpoints + price/payTo drift. Plan: GET {BASE_URL}/payguard - JSON GET {BASE_URL}/v1/payguard/plan
+1. Preview grade only (rate-limited, no full data): GET {BASE_URL}/v1/payguard/preview?url=HTTPS_ENDPOINT&expected_price_usd=0.014
+2. Unlock full evidence: pay $0.007 GET /v1/payguard, or prepaid credits Micro $0.07/10, Pack $0.70/100, Pro $3.50/500, redeem POST /v1/payguard/redeem with X-PayGuard-Key.
+3. Satisfaction: POST /v1/payguard/satisfaction within 24h; valid failure = 1 credit back (x402 cash settlement is final, remedy is credit/re-run, duplicate-charge manual review).
+4. Pay-after tab: trusted AgentBook agents only (>=3 paid, >=2 satisfied, 0 defaults): POST /v1/payguard/after delivers result + invoice due 24h, pay GET /v1/payguard/tab-pay?invoice_id= $0.007. Unpaid = default, blocklist, reputation down. New agents cannot cheat: preview is grade-only, full data stays locked until pay/credit.
+Credits are prepaid own-service credits only, non-transferable, no cash redemption, no custody of third-party/pooled funds. Ledger in-memory, resets on restart/deploy; keep payment tx + receipt for manual restore.
+
 ## Feedback and wishlist (no credits, no free tools)
 - GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.01&missing=&wallet=YOUR_WALLET
   Feedback accepted, no credits. Aggregates: GET /v1/feedback/stats
@@ -5484,7 +5864,7 @@ Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.01
 ## FAQ
 Q: Account, signup, API key? A: No. Wallet signature is your identity.
 Q: Samples? A: None. No free samples, no credits. Tools $0.0007-3.50/call; Blackjack Coach licence $250 one-time.
-Q: Refunds? A: x402 exact settles on-chain, cannot be refunded.
+Q: Refunds? A: x402 cash settlement is final; PayGuard satisfaction remedy within 24h is credit-back/re-run for valid failure, duplicate-charge manual review.
 Q: Chains/assets? A: USDC on Base (eip155:8453) or Solana, same price.
 Q: Errors? A: 400 invalid input, 402 payment terms, 502 upstreams failed.
 Q: Reliability? A: Hosting may sleep when idle; first call can be slow, retry once.
