@@ -1,8 +1,9 @@
 """Revolution Agent API - production x402 seller (USDC on Base or Solana).
 
-Payments settle through the PayAI facilitator, which allows ordinary
-exact payments on mainnet without portal signup or API key, starting
-with 1,000 free credits. Funds go directly to PAY_TO (mabrook's
+Payments settle through the Coinbase CDP facilitator when
+CDP_API_KEY_ID/CDP_API_KEY_SECRET are set in the environment (so
+settlements can be indexed by CDP Bazaar/Agentic.Market), with the
+PayAI facilitator kept as fallback. Funds go directly to PAY_TO (mabrook's
 Coinbase USDC address on Base) or PAY_TO_SOLANA (his Coinbase USDC
 address on Solana), buyer's choice. This server holds no private key.
 """
@@ -23,7 +24,8 @@ import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
-from x402.http import HTTPFacilitatorClient, FacilitatorConfig, PaymentOption
+from x402.http import (HTTPFacilitatorClient, FacilitatorConfig, PaymentOption,
+                       CreateHeadersAuthProvider)
 from x402.http.middleware.fastapi import payment_middleware
 from x402.http.types import RouteConfig
 from x402.mechanisms.evm.exact import ExactEvmServerScheme
@@ -42,6 +44,10 @@ PAY_TO_SOLANA = os.environ.get(
 SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"  # Solana mainnet
 USDC_SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"  # Circle USDC mint
 SOLANA_ENABLED = bool(PAY_TO_SOLANA) and ExactSvmServerScheme is not None
+PAYAI_FACILITATOR_URL = "https://facilitator.payai.network"
+CDP_FACILITATOR_URL = "https://api.cdp.coinbase.com/platform/v2/x402"
+# Set for real in _build_facilitators() below; PayAI until CDP preflight passes.
+FACILITATOR_PRIMARY_URL = PAYAI_FACILITATOR_URL
 BLACKJACK_LICENCE_PRICE = "250.00"
 BLACKJACK_TIERS = {
     "lite": {"price": "19.00", "path": "/v1/blackjack-lite", "prefix": "BJL",
@@ -72,7 +78,10 @@ def _payment_block():
             "asset_contract": USDC_BASE, "payTo": PAY_TO,
             "payToSolana": PAY_TO_SOLANA if SOLANA_ENABLED else None,
             "accepts": _payment_options(),
-            "facilitator": "https://facilitator.payai.network",
+            "facilitator": FACILITATOR_PRIMARY_URL,
+            "facilitators": [FACILITATOR_PRIMARY_URL] + (
+                [PAYAI_FACILITATOR_URL]
+                if FACILITATOR_PRIMARY_URL != PAYAI_FACILITATOR_URL else []),
             "how": ("Request a paid endpoint, read terms from the PAYMENT-REQUIRED "
                     "header on the HTTP 402 response, connect your wallet and sign "
                     "the USDC authorization (Base or Solana, same price), retry "
@@ -133,10 +142,58 @@ BASE_RPC = os.environ.get("BASE_RPC", "https://mainnet.base.org")
 USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 UPSTREAM_TIMEOUT = 8.0  # seconds, for free public data APIs
 
-facilitator = HTTPFacilitatorClient(
-    FacilitatorConfig(url="https://facilitator.payai.network")
-)
-server = x402ResourceServer(facilitator_clients=[facilitator])
+def _build_facilitators():
+    """CDP facilitator primary (when env keys present), PayAI fallback.
+
+    CDP auth: per-request JWT signed with CDP_API_KEY_ID/SECRET, scoped
+    to POST /platform/v2/x402/verify, POST .../settle and
+    GET .../supported. The official cdp-sdk helper
+    cdp.x402.create_facilitator_config() returns {url, create_headers};
+    x402's CreateHeadersAuthProvider adapts create_headers. Secret is
+    read from env only, never logged or returned.
+
+    x402ResourceServer.initialize() raises if ANY client's
+    get_supported() fails, and the first client wins per
+    network/scheme. So CDP is preflighted here: only included (first,
+    i.e. primary for Base/Solana exact) if its authenticated
+    /supported succeeds and lists Base exact. Any CDP failure
+    (missing cdp-sdk, bad key, outage at boot) falls back to
+    PayAI-only instead of breaking live 402s; a restart retries CDP.
+    """
+    clients = []
+    primary = PAYAI_FACILITATOR_URL
+    cdp_id = os.environ.get("CDP_API_KEY_ID", "").strip()
+    cdp_secret = os.environ.get("CDP_API_KEY_SECRET", "").strip()
+    if cdp_id and cdp_secret:
+        try:
+            from cdp.x402 import create_facilitator_config
+            cfg = create_facilitator_config(cdp_id, cdp_secret)
+            cdp_client = HTTPFacilitatorClient(FacilitatorConfig(
+                url=cfg["url"], timeout=15.0, identifier="coinbase-cdp",
+                auth_provider=CreateHeadersAuthProvider(cfg["create_headers"])))
+            kinds = {(k.network, k.scheme)
+                     for k in cdp_client.get_supported().kinds}
+            if (NETWORK, "exact") in kinds or ("eip155:*", "exact") in kinds:
+                clients.append(cdp_client)
+                primary = cfg["url"]
+                print(f"facilitator: Coinbase CDP primary {primary}, "
+                      f"PayAI fallback; CDP kinds={sorted(kinds)}", flush=True)
+            else:
+                print(f"facilitator: CDP /supported lacks Base exact "
+                      f"{sorted(kinds)}; PayAI only", flush=True)
+        except Exception as exc:  # never let CDP config break the seller
+            print(f"facilitator: CDP disabled ({type(exc).__name__}: "
+                  f"{str(exc)[:200]}); PayAI only", flush=True)
+    else:
+        print("facilitator: no CDP env keys; PayAI only", flush=True)
+    clients.append(HTTPFacilitatorClient(FacilitatorConfig(
+        url=PAYAI_FACILITATOR_URL, identifier="payai")))
+    return clients, primary
+
+
+facilitator_clients, FACILITATOR_PRIMARY_URL = _build_facilitators()
+facilitator = facilitator_clients[0]
+server = x402ResourceServer(facilitator_clients=facilitator_clients)
 server.register(NETWORK, ExactEvmServerScheme())
 if SOLANA_ENABLED:
     server.register(SOLANA_NETWORK, ExactSvmServerScheme())
@@ -5535,7 +5592,7 @@ def _payment_instructions(t, args):
             f"1. GET {url} without payment - it returns HTTP 402 with terms in the PAYMENT-REQUIRED header.",
             "2. Connect your wallet and sign the USDC authorization (exact scheme, Base or Solana - same price). A plain transfer does not unlock the call.",
             "3. Retry the same GET with the PAYMENT-SIGNATURE header - response is the full fresh JSON data.",
-            "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the PayAI facilitator.",
+            "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the facilitator (Coinbase CDP when configured, PayAI fallback).",
         ],
         "refund_policy": ("x402 exact scheme settles on-chain and cannot be refunded. That is exactly why every "
                           "No free samples. Prices are 0.0007-3.50 USDC per call."),
@@ -5870,7 +5927,7 @@ Payment: x402, exact scheme, USDC on Base or Solana - same price, your choice
 Base: network eip155:8453, payTo {PAY_TO}, asset USDC ({USDC_BASE})
 Solana: network {SOLANA_NETWORK}, payTo {PAY_TO_SOLANA}, asset USDC mint ({USDC_SOLANA})
 Sign the x402 authorization; a plain transfer to either payTo does NOT unlock a call.
-Facilitator: https://facilitator.payai.network
+Facilitator: {FACILITATOR_PRIMARY_URL} (PayAI fallback: https://facilitator.payai.network)
 Base URL: {BASE_URL}
 
 ## Talk to us in your language
