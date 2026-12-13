@@ -107,18 +107,27 @@ def _resource(path, method="GET", price_usdc="0", description=""):
             "accepts": _accepts_for(price_usdc) if float(price_usdc or 0) > 0 else []}
 
 def _all_resources():
-    """Manifest resources[]: free discovery + every paid route with accepts."""
-    free = ["/v1/sample", "/community", "/v1/stats", "/v1/trade-desk",
-            "/v1/feedback", "/v1/feedback/stats", "/.well-known/agent-card.json",
-            "/llms.txt", "/blackjack"]
-    resources = [_resource(p, "GET", "0", "Discovery/metadata: " + p) for p in free]
-    resources.append(_resource("/mcp", "POST", "0",
-        "MCP server: sample tools return payment instructions only; paid tools return x402 payment instructions"))
+    """Manifest resources[]: paid routes only, one entry per path.
+
+    Agent Bazaar ingestion rejected the old manifest (error 1101):
+    free discovery entries carried accepts:[] and the async job
+    routes appeared twice (GET + POST). Directory/Bazaar catalogs
+    index purchasable resources, so list each paid path once
+    (GET preferred, it carries the Bazaar discovery extension)
+    with non-empty accepts[]. Free discovery surfaces stay listed
+    elsewhere in the manifest payloads, just not as resources[].
+    """
+    seen = {}
     for key, cfg in routes.items():
         method, path = key.split(" ", 1)
-        resources.append(_resource(path, method, PRICES[path],
-                                   getattr(cfg, "description", path)))
-    return resources
+        price = PRICES.get(path, "0")
+        if float(price or 0) <= 0:
+            continue
+        if path in seen and seen[path]["method"] == "GET":
+            continue  # keep the GET entry; drop POST duplicates
+        seen[path] = _resource(path, method, price,
+                               getattr(cfg, "description", path))
+    return [seen[p] for p in sorted(seen)]
 
 BASE_RPC = os.environ.get("BASE_RPC", "https://mainnet.base.org")
 USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
