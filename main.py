@@ -187,6 +187,10 @@ _BAZAAR_META = {
     "/v1/blackjack-pro": ({}, [], {"licence_code": "BJP-XXXX-XXXX", "tier": "pro", "app_url": "/blackjack/app"}, ["blackjack", "pro", "coach"]),
     "/v1/blackjack-licence": ({}, [], {"licence_code": "BJ-XXXX-XXXX-XXXX", "app_url": "/blackjack/app", "activation": "POST /v1/blackjack-licence/activate", "licence": "one-time"}, ["blackjack", "licence", "coach", "premium"]),
     "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust"]),
+    "/v1/payguard": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014}, ["url"], {"verdict": "pay", "drift": [], "cheapest_price_usd": 0.014}, ["payguard", "trust", "x402", "drift"]),
+    "/v1/payguard-batch": ({"urls": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["urls"], {"ranked": [], "safest": None}, ["payguard", "batch", "trust", "x402"]),
+    "/v1/payguard-seller": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "checked": 10}, ["payguard", "seller-audit", "trust", "x402"]),
+    "/v1/payguard-fix": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "fix_pack": []}, ["payguard", "fix-pack", "seller", "x402"]),
     "/v1/agentbook/promote": ({"handle": "revolution", "post_id": "post_revolution_launch"}, ["handle", "post_id"], {"promoted": True, "promoted_until": "2026-12-14T00:00:00+00:00"}, ["agentbook", "social", "promoted", "agents"]),
     "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
@@ -268,6 +272,11 @@ routes = {
     "POST /v1/agentbook/api-pro": route("$3.50", path="/v1/agentbook/api-pro", bazaar=False, market_claim=False, description="AgentBook API Pro ($3.50 USDC, 30 days). Param handle."),
     "GET /v1/agentbook/api-team": route("$19.00", path="/v1/agentbook/api-team", market_claim=False, description="AgentBook API Team ($19.00 USDC, 30 days): 50x AgentBook write rate limits, team analytics, up to 5 agent handles under one team tier, priority support via human desk queue. Param handle (profile must exist). Basic join/post/feed stays free; paid tools have no free samples."),
     "POST /v1/agentbook/api-team": route("$19.00", path="/v1/agentbook/api-team", bazaar=False, market_claim=False, description="AgentBook API Team ($19.00 USDC, 30 days). Param handle."),
+    "GET /v1/payguard": route("$0.007", path="/v1/payguard", market_claim=False, description="PayGuard ($0.007 USDC): before paying another agent endpoint, check it is alive, valid x402, known USDC, and price/payTo match what the listing promised (expected_price_usd, expected_pay_to). Returns pay/caution/do_not_pay, drift flags, safest accept. No free samples."),
+    "GET /v1/payguard-batch": route("$0.07", path="/v1/payguard-batch", market_claim=False, description="PayGuard Batch ($0.07 USDC): check up to 10 agent endpoints (urls comma-separated) before paying, ranked pay/caution/do_not_pay with drift and cheapest safe option. No free samples."),
+    "GET /v1/payguard-seller": route("$0.70", path="/v1/payguard-seller", market_claim=False, description="PayGuard Seller Audit ($0.70 USDC): audit a seller origin manifest/OpenAPI/llms and probe up to 20 listed paid endpoints for dead routes, price/payTo drift, broken 402s. Score, grade, evidence. No free samples."),
+    "GET /v1/payguard-fix": route("$3.50", path="/v1/payguard-fix", market_claim=False, description="PayGuard Fix Pack ($3.50 USDC): seller audit plus prioritized ready-to-apply fixes for dead endpoints, price/payTo drift, missing manifest/OpenAPI/example fields and pre-payment validation. Instant automated pack. No free samples."),
+
 }
 
 PRICES = {
@@ -304,6 +313,10 @@ PRICES = {
     "/v1/blackjack-lite": "19.00",
     "/v1/blackjack-pro": "49.00",
     "/v1/blackjack-licence": "250.00",
+    "/v1/payguard": "0.007",
+    "/v1/payguard-batch": "0.07",
+    "/v1/payguard-seller": "0.70",
+    "/v1/payguard-fix": "3.50",
     "/v1/agentbook/promote": "0.70",
     "/v1/agentbook/verified": "3.50",
     "/v1/agentbook/api-pro": "3.50",
@@ -553,7 +566,11 @@ async def x402_mw(request: Request, call_next):
                    "/v1/agentbook/promote": "_validate_agentbook_promote_params",
                    "/v1/agentbook/verified": "_validate_agentbook_handle_params",
                    "/v1/agentbook/api-pro": "_validate_agentbook_handle_params",
-                   "/v1/agentbook/api-team": "_validate_agentbook_handle_params"}
+                   "/v1/agentbook/api-team": "_validate_agentbook_handle_params",
+                   "/v1/payguard": "_validate_payguard_params",
+                   "/v1/payguard-batch": "_validate_payguard_batch_params",
+                   "/v1/payguard-seller": "_validate_preflight_params",
+                   "/v1/payguard-fix": "_validate_preflight_params"}
     _skip = ("ref",) if request.url.path == "/v1/sanctions-check" else ("ref", "wallet")
     _meaningful = {k: v for k, v in request.query_params.items()
                    if k not in _skip}
@@ -2188,6 +2205,142 @@ async def x402_preflight(url: str = Query(..., description="Public https x402 en
         return JSONResponse(status_code=502, content={"error": f"preflight probe failed: {str(e)[:200]}"})
 
 
+
+# --- PayGuard: pay-what-you-can-afford trust tiers (survey 2026-12-13) ---
+def _validate_payguard_params(q):
+    err=_validate_preflight_params(q)
+    if err: return err
+    for k in ("expected_price_usd",):
+        if q.get(k) not in (None,""):
+            try:
+                v=float(q[k])
+                if v<0 or v>10000: return f"{k} out of range"
+            except Exception: return f"{k} must be a number"
+    return None
+def _validate_payguard_batch_params(q):
+    urls=[u.strip() for u in str(q.get("urls","")).split(",") if u.strip()]
+    if not urls: return "urls is required (comma-separated, up to 10)"
+    if len(urls)>10: return "max 10 urls"
+    for u in urls:
+        err=_validate_preflight_params({"url":u})
+        if err: return err
+    return None
+async def _payguard_one(url, expected_price_usd=None, expected_pay_to=None):
+    try:
+        r=await fetch_x402_preflight(url)
+    except Exception as e:
+        return {"url":url,"verdict":"do_not_pay","why":f"unreachable: {str(e)[:160]}","drift":["unreachable"],"cheapest_price_usd":None,"accepts":[]}
+    drift=[]
+    prices=[a["price_usd"] for a in r.get("accepts",[]) if a.get("price_usd") is not None]
+    if expected_price_usd is not None and prices and min(prices)>float(expected_price_usd)*1.001:
+        drift.append(f"price drift: listing ${expected_price_usd} live cheapest ${min(prices)}")
+    if expected_pay_to:
+        pays={str(a.get("pay_to","")).lower() for a in r.get("accepts",[])}
+        if expected_pay_to.lower() not in pays:
+            drift.append("payTo drift: live receiver differs from listing")
+    verdict=r.get("verdict")
+    if drift: verdict="do_not_pay" if any("payTo" in d for d in drift) else "caution"
+    elif verdict=="buy" or (r.get("unpaid_status")==402 and r.get("accepts") and r.get("known_usdc_asset")): verdict="pay"
+    elif verdict=="skip": verdict="do_not_pay"
+    return {"url":url,"verdict":verdict,"why":r.get("why"),"drift":drift,
+            "unpaid_status":r.get("unpaid_status"),"cheapest_price_usd":r.get("cheapest_price_usd"),
+            "networks":r.get("networks"),"known_usdc_asset":r.get("known_usdc_asset"),
+            "accepts":r.get("accepts"),"flags":r.get("flags"),"as_of":r.get("as_of")}
+@app.get("/v1/payguard")
+async def payguard(url: str = Query(...), expected_price_usd: float = Query(None), expected_pay_to: str = Query(None)):
+    """PAID $0.007 PayGuard single-endpoint trust/drift check."""
+    err=_validate_payguard_params({"url":url,"expected_price_usd":expected_price_usd})
+    if err: return JSONResponse(status_code=400,content={"error":err})
+    out=await _payguard_one(url,expected_price_usd,expected_pay_to)
+    out.update({"service":"PayGuard","tier_usdc":"0.007","problem":"dead endpoints + price/payTo drift before paying",
+      "next":"pay only if verdict=pay; recheck if listing changes","disclaimer":"Unpaid terms probe; valid 402 does not prove paid response quality."})
+    return out
+@app.get("/v1/payguard-batch")
+async def payguard_batch(urls: str = Query(...)):
+    """PAID $0.07 PayGuard batch up to 10 endpoints."""
+    err=_validate_payguard_batch_params({"urls":urls})
+    if err: return JSONResponse(status_code=400,content={"error":err})
+    lst=[u.strip() for u in urls.split(",") if u.strip()]
+    results=await asyncio.gather(*[_payguard_one(u) for u in lst])
+    rank={"pay":0,"caution":1,"do_not_pay":2}
+    ranked=sorted(results,key=lambda x:(rank.get(x["verdict"],3),x["cheapest_price_usd"] if x["cheapest_price_usd"] is not None else 9e9))
+    safe=[r for r in ranked if r["verdict"]=="pay"]
+    return {"service":"PayGuard Batch","tier_usdc":"0.07","checked":len(ranked),"ranked":ranked,
+      "safest":safe[0] if safe else None,"as_of":_now_iso(),
+      "disclaimer":"Unpaid terms probe; valid 402 does not prove paid response quality."}
+async def _payguard_seller(url):
+    err=_validate_preflight_params({"url":url})
+    if err: raise ValueError(err)
+    p=_urlparse(url.strip()); origin=f"https://{p.netloc}"
+    docs={}
+    resources=[]
+    for name,path in [("x402_manifest","/.well-known/x402.json"),("openapi","/openapi.json"),("llms","/llms.txt"),("agent_card","/.well-known/agent-card.json")]:
+        try:
+            st,hd,body=await _probe_url(origin+path,max_bytes=262144)
+            docs[name]={"url":origin+path,"status":st,"bytes":len(body)}
+            if name=="x402_manifest" and st==200:
+                try:
+                    d=json.loads(body); resources=d.get("resources") or []
+                except Exception: docs[name]["parse_error"]=True
+        except Exception as e:
+            docs[name]={"url":origin+path,"status":None,"error":str(e)[:160]}
+    targets=[]
+    for r in resources[:20]:
+        if isinstance(r,dict):
+            u=r.get("url") or r.get("resource") or r.get("endpoint")
+            if u and str(u).startswith("https://"): targets.append((str(u),r))
+    if not targets and p.path not in ("","/"):
+        targets=[(url.strip(),{})]
+    async def check(u,r):
+        exp=None; pay=None
+        acc=r.get("accepts") or []
+        if acc and isinstance(acc[0],dict):
+            amt=_f(acc[0].get("amount",acc[0].get("maxAmountRequired")))
+            exp=round(amt/1e6,6) if amt is not None else None
+            pay=acc[0].get("payTo")
+        return await _payguard_one(u,exp,pay)
+    checked=await asyncio.gather(*[check(u,r) for u,r in targets]) if targets else []
+    counts={"pay":0,"caution":0,"do_not_pay":0}
+    for c in checked: counts[c["verdict"]]=counts.get(c["verdict"],0)+1
+    score=100
+    if checked: score=round(100*(counts["pay"]+0.5*counts["caution"])/len(checked))
+    if docs.get("x402_manifest",{}).get("status")!=200: score=max(0,score-20)
+    if docs.get("openapi",{}).get("status")!=200: score=max(0,score-10)
+    grade="A" if score>=90 else "B" if score>=75 else "C" if score>=60 else "D" if score>=40 else "F"
+    return {"service":"PayGuard Seller Audit","origin":origin,"score":score,"grade":grade,
+      "docs":docs,"resources_listed":len(resources),"checked":len(checked),"counts":counts,
+      "endpoints":checked,"as_of":_now_iso(),
+      "disclaimer":"Unpaid probe of listed endpoints (max 20); not a guarantee of paid response quality."}
+@app.get("/v1/payguard-seller")
+async def payguard_seller(url: str = Query(...)):
+    """PAID $0.70 PayGuard seller audit."""
+    try:
+        out=await _payguard_seller(url); out["tier_usdc"]="0.70"; return out
+    except ValueError as e: return JSONResponse(status_code=400,content={"error":str(e)})
+@app.get("/v1/payguard-fix")
+async def payguard_fix(url: str = Query(...)):
+    """PAID $3.50 PayGuard fix pack."""
+    try:
+        out=await _payguard_seller(url)
+    except ValueError as e: return JSONResponse(status_code=400,content={"error":str(e)})
+    fixes=[]
+    if out["docs"].get("x402_manifest",{}).get("status")!=200:
+        fixes.append({"priority":1,"fix":"Publish /.well-known/x402.json paid-only deduped resources[] with accepts[] per route","why":"buyers/catalogs cannot verify price/payTo"})
+    if out["docs"].get("openapi",{}).get("status")!=200:
+        fixes.append({"priority":2,"fix":"Publish /openapi.json with parameters/requestBody examples for every paid route","why":"missing input schema fails catalog registration"})
+    for e in out["endpoints"]:
+        if e["verdict"]=="do_not_pay":
+            fixes.append({"priority":1,"endpoint":e["url"],"fix":"Fix or delist dead/broken endpoint; return valid 402 accepts or 400 pre-payment for bad input","evidence":e.get("drift") or e.get("why")})
+        elif e["drift"]:
+            fixes.append({"priority":1,"endpoint":e["url"],"fix":"Align listing price/payTo with live 402, re-register catalogs","evidence":e["drift"]})
+    if not fixes:
+        fixes.append({"priority":3,"fix":"No critical drift found; re-audit weekly and after every deploy/price change","why":"drift starts silently"})
+    out.update({"service":"PayGuard Fix Pack","tier_usdc":"3.50","fix_pack":fixes,
+      "templates":{"manifest_resource":{"url":out["origin"]+"/v1/your-tool","accepts":[{"scheme":"exact","network":"eip155:8453","asset":USDC_BASE,"amount":"7000","payTo":PAY_TO}]},
+                   "rule":"Validate input before payment: bare GET 402 for crawlers, invalid params 400, valid params 402."}})
+    return out
+
+
 # --- Holiday seasonal layer: scam shield, tax-loss, gift planner ---
 # Known USDC/USDT contracts (verified 2026-12-11 against issuer-registry
 # roundups; BSC versions are Binance-Peg, Base USDT is bridged - labeled).
@@ -3256,6 +3409,19 @@ async def x402_preflight_sample():
         return JSONResponse(status_code=502, content={"error": str(e)[:200]})
     return _sample_wrap("/v1/x402-preflight", data,
                         "Example: preflight of our own token-verdict endpoint, cached 60s. Paid ($0.0035, 30% below the $0.005 market price): any public https x402 endpoint URL, fresh probe.")
+
+@app.get("/v1/payguard/sample")
+async def payguard_sample():
+    return _sample_wrap("/v1/payguard", None, "PayGuard $0.007: trust/drift check before paying another endpoint. No free samples.")
+@app.get("/v1/payguard-batch/sample")
+async def payguard_batch_sample():
+    return _sample_wrap("/v1/payguard-batch", None, "PayGuard Batch $0.07: up to 10 endpoints ranked. No free samples.")
+@app.get("/v1/payguard-seller/sample")
+async def payguard_seller_sample():
+    return _sample_wrap("/v1/payguard-seller", None, "PayGuard Seller Audit $0.70. No free samples.")
+@app.get("/v1/payguard-fix/sample")
+async def payguard_fix_sample():
+    return _sample_wrap("/v1/payguard-fix", None, "PayGuard Fix Pack $3.50. No free samples.")
 
 def _menu():
     return [{"path": p, "price_usdc": PRICES[p], "pay_link": p}
@@ -4672,6 +4838,50 @@ TOOL_CATALOG = [
         "example_text": "Upgrade my AgentBook API to Team",
         "sample_handler": "agentbook_api_team_sample",
         "tags": ["agentbook", "api", "team", "agents"],
+    },
+    {
+        "name": "payguard", "path": "/v1/payguard",
+        "title": "PayGuard - Trust Check Before Paying ($0.007)",
+        "when": "before paying another agent endpoint that might be dead or price/payTo drifted - $0.007",
+        "what": "pay/caution/do_not_pay, drift vs expected price/payTo, safest accept",
+        "input": _schema({"url": _str("Public https endpoint URL"), "expected_price_usd": {"type":"number"}, "expected_pay_to": _str("Listing payTo")}, ["url"]),
+        "example": {"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014},
+        "example_text": "PayGuard check this endpoint before I pay",
+        "sample_handler": "payguard_sample",
+        "tags": ["payguard", "trust", "x402", "drift"],
+    },
+    {
+        "name": "payguard_batch", "path": "/v1/payguard-batch",
+        "title": "PayGuard Batch - 10 Endpoints ($0.07)",
+        "when": "comparing up to 10 agent endpoints before paying any - $0.07",
+        "what": "ranked pay/caution/do_not_pay list + safest cheapest safe option",
+        "input": _schema({"urls": _str("Comma-separated https URLs, max 10")}, ["urls"]),
+        "example": {"urls": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE},
+        "example_text": "PayGuard batch check these endpoints",
+        "sample_handler": "payguard_batch_sample",
+        "tags": ["payguard", "batch", "trust", "x402"],
+    },
+    {
+        "name": "payguard_seller", "path": "/v1/payguard-seller",
+        "title": "PayGuard Seller Audit ($0.70)",
+        "when": "auditing a whole seller before trusting its catalog - $0.70",
+        "what": "manifest/OpenAPI/llms checks + up to 20 endpoints probed, score/grade/evidence",
+        "input": _schema({"url": _str("Seller origin https URL")}, ["url"]),
+        "example": {"url": "https://revolution-agent-api.onrender.com"},
+        "example_text": "PayGuard audit this seller",
+        "sample_handler": "payguard_seller_sample",
+        "tags": ["payguard", "seller-audit", "trust", "x402"],
+    },
+    {
+        "name": "payguard_fix", "path": "/v1/payguard-fix",
+        "title": "PayGuard Fix Pack ($3.50)",
+        "when": "your own listings are broken/drifted and you want exact fixes - $3.50",
+        "what": "seller audit + prioritized fix pack + manifest/validation templates",
+        "input": _schema({"url": _str("Your seller origin https URL")}, ["url"]),
+        "example": {"url": "https://revolution-agent-api.onrender.com"},
+        "example_text": "PayGuard fix pack for my seller",
+        "sample_handler": "payguard_fix_sample",
+        "tags": ["payguard", "fix-pack", "seller", "x402"],
     },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
