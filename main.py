@@ -5045,6 +5045,19 @@ async def x402_service_manifest():
     tools/list, so directories only need this compact form.
     """
     return {
+        # true402 schema (their llms.txt): top-level x402/name/
+        # capabilities/pricing/payment{address,chain,facilitator}/
+        # endpoint are required for free re-register/update; without
+        # them it returns 422 manifest_invalid. pricing.base matches
+        # the endpoint below (token-verdict $0.014, 30% below $0.02).
+        "x402": "1.0",
+        "name": "revolution-agent-api",
+        "capabilities": ["token-safety", "trading-signals", "market-data",
+                         "crypto", "risk-check", "agent-audit",
+                         "research", "blackjack-coach"],
+        "pricing": {"currency": "USDC", "base": "0.014",
+                    "unit": "request"},
+        "endpoint": BASE_URL + "/v1/token-verdict",
         "service": "Revolution Agent API",
         "version": SERVICE_VERSION,
         "description": ("Pay-per-call decision tools for AI agents "
@@ -5052,7 +5065,8 @@ async def x402_service_manifest():
                         "Coach Lite $19 / Pro $49 / Lifetime $250 licences. "
                         "No signup, no API key, no free samples."),
         "base_url": BASE_URL,
-        "payment": _payment_block(),
+        "payment": {**_payment_block(), "address": PAY_TO,
+                    "chain": "base"},
         "sample_policy": "No free samples. Pay per call via x402 USDC Base or Solana.",
         "discovery": {
             "llms_txt": BASE_URL + "/llms.txt",
