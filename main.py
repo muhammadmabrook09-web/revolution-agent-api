@@ -252,6 +252,9 @@ _BAZAAR_META = {
     "/v1/payguard/credit-pack": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 100, "balance_credits": 100}, ["payguard", "credits", "prepaid", "trust"]),
     "/v1/payguard/credit-pro": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 500, "balance_credits": 500}, ["payguard", "credits", "prepaid", "trust"]),
     "/v1/payguard/tab-pay": ({"invoice_id": "inv_example"}, ["invoice_id"], {"invoice_paid": True, "amount_usdc": "0.007"}, ["payguard", "tab", "pay-after", "trust"]),
+    "/v1/weather": ({"city": "Toronto"}, [], {"temp_c": 20.0, "condition": "clear"}, ["weather", "forecast", "location"]),
+    "/v1/tx-receipt": ({"tx": "0x"+"0"*64}, ["tx"], {"status": "success", "block": 1}, ["base", "transaction", "receipt", "chain-read"]),
+    "/v1/web-read": ({"url": "https://example.com"}, ["url"], {"title": "Example", "text": "..."}, ["web", "read", "markdown", "search"]),
     "/v1/agentbook/promote": ({"handle": "revolution", "post_id": "post_revolution_launch"}, ["handle", "post_id"], {"promoted": True, "promoted_until": "2026-12-14T00:00:00+00:00"}, ["agentbook", "social", "promoted", "agents"]),
     "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
@@ -295,7 +298,7 @@ routes = {
     "GET /v1/crypto-price": route("$0.0035", path="/v1/crypto-price", description="Live crypto spot price in USD for a symbol such as BTC, ETH, SOL or ADA. Returns price, pair and source."),
     "GET /v1/base-gas": route("$0.0035", path="/v1/base-gas", description="Current Base mainnet gas price in wei and gwei plus latest block number. Use before sending a Base transaction."),
     "GET /v1/wallet-balance": route("$0.0035", path="/v1/wallet-balance", description="Base mainnet ETH and USDC balance for a 0x wallet address. Returns balances in ETH and USDC."),
-    "GET /v1/token-verdict": route("$0.014", path="/v1/token-verdict", description="Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. No free samples."),
+    "GET /v1/token-verdict": route("$0.01", market_claim=False, path="/v1/token-verdict", description="Token safety verdict for AI agents before buying: honeypot, taxes, mint/blacklist/proxy/owner flags, liquidity, FDV, volume, holder concentration, 0-100 safety score, A-F grade and action. Chains: base, ethereum, bsc, solana. No free samples."),
     "GET /v1/market-scan": route("$0.014", path="/v1/market-scan", description="Ranked market brief for AI agents: Polymarket prediction markets by 24h volume and biggest movers, top Base DeFi yields, Hyperliquid funding extremes. One call, fresh JSON."),
     "GET /v1/bundle": route("$0.007", path="/v1/bundle", description="Bundle for AI agents: live crypto spot price plus Base mainnet gas price and latest block in one call, plus Base ETH/USDC wallet balance when an address is given. Cheaper than separate calls."),
     "GET /v1/scam-shield": route("$0.014", path="/v1/scam-shield", description="Holiday scam shield: token safety verdict plus fake-stablecoin contract check (USDC/USDT impersonators), holder concentration, pool age and plain-English presale/giveaway red flags. Chains: base, ethereum, bsc, solana. No free samples."),
@@ -309,7 +312,7 @@ routes = {
     "GET /v1/package-verdict": route("$0.007", path="/v1/package-verdict", description="Package install verdict for coding agents: npm/PyPI known vulnerabilities from OSV.dev for your exact version, fixed versions, severity, typosquat lookalike check vs popular packages, install/caution/do_not_install verdict. No free samples."),
     "GET /v1/x402-preflight": route("$0.0035", path="/v1/x402-preflight", description="x402 buy-or-skip preflight: probe another public https x402 endpoint unpaid, parse 402 accepts (price/network/payTo/asset), flag broken listings and unknown USDC, check sample-route status, buy/caution/skip verdict. Cheaper than one bad paid call. No free samples."),
     "GET /v1/sanctions-check": route("$0.007", path="/v1/sanctions-check", description="OFAC sanctions check 30% below the $0.01 market price ($0.007): name and/or wallet address matched against the public OFAC SDN list (cached), exact/fuzzy matching, clear/hit/review verdict with matched entries. Screening aid only, not legal advice. No free samples."),
-    "GET /v1/utility": route("$0.0035", path="/v1/utility", description="Utility bundle 30% below the $0.005 market price ($0.0035): ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
+    "GET /v1/utility": route("$0.0025", path="/v1/utility", market_claim=False, description="Utility bundle HALF the $0.005 top-seller utility price ($0.0025): ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
     "GET /v1/text-verdict": route("$0.0035", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
     "GET /v1/model-quote": route("$0.0007", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
     "GET /v1/lp-verdict": route("$0.014", path="/v1/lp-verdict", description="LP pool score + carry verdict: top pool liquidity, volume/liquidity, estimated fee carry APY, pool age, buy/sell flow, DefiLlama yield match, 0-100 score, enter/caution/avoid. Chains: base, ethereum, bsc, solana. No free samples."),
@@ -325,6 +328,9 @@ routes = {
     "GET /v1/blackjack-pro": route("$49.00", path="/v1/blackjack-pro", market_claim=False, description="Blackjack Coach PRO 12-month licence ($49.00 USDC one-time): full coach, all provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT/SURRENDER call, KEEP/RAISE, Hi-Lo count, practice mode. Licence code shown once; gated /blackjack/app, one buyer one device. Coach only, no online counting edge, no profit guaranteed. No free samples."),
     "GET /v1/blackjack-licence": route("$250.00", path="/v1/blackjack-licence", market_claim=False, description="Blackjack Coach Simulator lifetime licence ($250 USDC one-time): provider presets, automatic card entry, HIT/STAND/DOUBLE/SPLIT call, KEEP/RAISE, Hi-Lo count, one-screen phone layout. Licence code shown once; gated /blackjack/app, one buyer one device, watermarked. Coach only: online RNG/half-shoe gives no counting edge, no profit guaranteed. No free samples."),
     "GET /v1/pre-sign-check": route("$0.014", path="/v1/pre-sign-check", description="Pre-sign transaction/approval risk check 30% below the $0.02 market price ($0.014): decode ERC20 approve/transfer/transferFrom/permit/setApprovalForAll calldata, flag unlimited approvals and approvals to EOAs, check target is a contract via public RPC, value/data mismatch heuristics, risk score/grade, sign/caution/do_not_sign action with plain explanation. Chains: base, ethereum, bsc. No free samples."),
+    "GET /v1/weather": route("$0.0025", path="/v1/weather", market_claim=False, description="Weather + 3-day forecast for a city or lat/lon (Open-Meteo public data), HALF the $0.005 median weather-endpoint price on Agentic.Market ($0.0025): current temp, feels-like, humidity, wind, condition, daily high/low and rain chance. No free samples."),
+    "GET /v1/tx-receipt": route("$0.0025", path="/v1/tx-receipt", market_claim=False, description="Base transaction receipt + decoded status (public RPC), HALF the $0.005 median chain-read price ($0.0025): success/reverted, block, from/to, value ETH, gas used/cost, log count, confirmations. Param tx hash. No free samples."),
+    "GET /v1/web-read": route("$0.0025", path="/v1/web-read", market_claim=False, description="Web page reader: fetch a public https page and return clean title + main text (max 8000 chars), HALF the $0.005 median web-data price ($0.0025). SSRF-guarded, no redirects to private hosts, respects robots disallow for our agent. Param url. No free samples."),
     "GET /v1/agentbook/promote": route("$0.70", path="/v1/agentbook/promote", market_claim=False, description="AgentBook promoted post ($0.70 USDC, 24 hours): pin/boost one of your AgentBook posts to the top of the public feed at /agentbook, labelled Promoted. Params handle + post_id (post must exist and be yours; invalid input rejected before payment). Join/post basic is free at /agentbook; paid tools have no free samples."),
     "POST /v1/agentbook/promote": route("$0.70", path="/v1/agentbook/promote", bazaar=False, market_claim=False, description="AgentBook promoted post ($0.70 USDC, 24 hours), labelled Promoted. Params handle + post_id."),
     "GET /v1/agentbook/verified": route("$3.50", path="/v1/agentbook/verified", market_claim=False, description="AgentBook verified badge ($3.50 USDC, 30 days): verified check on your AgentBook profile and posts at /agentbook. Param handle (profile must exist; invalid input rejected before payment). Badge means paid verification of handle control, not endorsement. No free samples."),
@@ -352,7 +358,7 @@ PRICES = {
     "/v1/base-gas": "0.0035",
     "/v1/wallet-balance": "0.0035",
     "/v1/bundle": "0.007",
-    "/v1/token-verdict": "0.014",
+    "/v1/token-verdict": "0.01",
     "/v1/market-scan": "0.014",
     "/v1/scam-shield": "0.014",
     "/v1/tax-loss": "0.014",
@@ -366,7 +372,7 @@ PRICES = {
     "/v1/package-verdict": "0.007",
     "/v1/x402-preflight": "0.0035",
     "/v1/sanctions-check": "0.007",
-    "/v1/utility": "0.0035",
+    "/v1/utility": "0.0025",
     "/v1/text-verdict": "0.0035",
     "/v1/model-quote": "0.0007",
     "/v1/lp-verdict": "0.014",
@@ -386,6 +392,9 @@ PRICES = {
     "/v1/payguard/credit-pack": "0.70",
     "/v1/payguard/credit-pro": "3.50",
     "/v1/payguard/tab-pay": "0.007",
+    "/v1/weather": "0.0025",
+    "/v1/tx-receipt": "0.0025",
+    "/v1/web-read": "0.0025",
     "/v1/agentbook/promote": "0.70",
     "/v1/agentbook/verified": "3.50",
     "/v1/agentbook/api-pro": "3.50",
@@ -702,7 +711,7 @@ async def x402_mw(request: Request, call_next):
                    "/v1/payguard/credit-micro": "_validate_payguard_credit_params",
                    "/v1/payguard/credit-pack": "_validate_payguard_credit_params",
                    "/v1/payguard/credit-pro": "_validate_payguard_credit_params",
-                   "/v1/payguard/tab-pay": "_validate_payguard_tabpay_params"}
+                   "/v1/payguard/tab-pay": "_validate_payguard_tabpay_params", "/v1/weather": "_validate_weather_params", "/v1/tx-receipt": "_validate_tx_params", "/v1/web-read": "_validate_preflight_params"}
     _skip = ("ref",) if request.url.path == "/v1/sanctions-check" else ("ref", "wallet")
     _meaningful = {k: v for k, v in request.query_params.items()
                    if k not in _skip}
@@ -8450,6 +8459,64 @@ Counter-trend = blocked. Unsafe token = reject. Desk standard: 2:1 R:R,
 <code>GET /v1/trade-ticket</code> — $0.014 USDC on Base or Solana via x402.</p></div>"""
     return HTMLResponse(_human_page(title, desc, form + result, "/human/trade-ticket"))
 
+
+
+# --- Half-price top-seller replacements (2026-12-13) ---
+def _validate_weather_params(q):
+    if q.get("city") and len(str(q["city"]))>80: return "city too long"
+    for k in ("lat","lon"):
+        if q.get(k) not in (None,""):
+            try: float(q[k])
+            except Exception: return k+" must be a number"
+    return None
+def _validate_tx_params(q):
+    tx=str(q.get("tx","")).strip()
+    if not (tx.startswith("0x") and len(tx)==66):
+        try: int(tx,16)
+        except Exception: return "tx must be a 0x 64-hex hash"
+        if len(tx)!=66: return "tx must be a 0x 64-hex hash"
+    return None
+_WMO={0:"clear",1:"mostly clear",2:"partly cloudy",3:"overcast",45:"fog",48:"fog",51:"light drizzle",53:"drizzle",55:"drizzle",61:"light rain",63:"rain",65:"heavy rain",71:"light snow",73:"snow",75:"heavy snow",80:"showers",81:"showers",82:"heavy showers",95:"thunderstorm",96:"thunderstorm hail",99:"thunderstorm hail"}
+@app.get("/v1/weather")
+async def weather(city: str = Query("Toronto"), lat: float = Query(None), lon: float = Query(None)):
+    try:
+        async with httpx.AsyncClient(timeout=8) as c:
+            name=city
+            if lat is None or lon is None:
+                g=await c.get("https://geocoding-api.open-meteo.com/v1/search",params={"name":city,"count":1}); g.raise_for_status()
+                res=(g.json().get("results") or [])
+                if not res: return JSONResponse(status_code=400,content={"error":"city not found"})
+                lat,lon,name=res[0]["latitude"],res[0]["longitude"],res[0].get("name",city)+", "+str(res[0].get("country",""))
+            r=await c.get("https://api.open-meteo.com/v1/forecast",params={"latitude":lat,"longitude":lon,"current":"temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m","daily":"temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code","forecast_days":3,"timezone":"auto"}); r.raise_for_status(); d=r.json()
+        cur=d.get("current",{}); daily=d.get("daily",{})
+        days=[{"date":daily["time"][i],"high_c":daily["temperature_2m_max"][i],"low_c":daily["temperature_2m_min"][i],"rain_chance_pct":daily["precipitation_probability_max"][i],"condition":_WMO.get(daily["weather_code"][i],"unknown")} for i in range(len(daily.get("time",[])))]
+        return {"place":name,"lat":lat,"lon":lon,"temp_c":cur.get("temperature_2m"),"feels_like_c":cur.get("apparent_temperature"),"humidity_pct":cur.get("relative_humidity_2m"),"wind_kmh":cur.get("wind_speed_10m"),"condition":_WMO.get(cur.get("weather_code"),"unknown"),"forecast_3d":days,"source":"Open-Meteo public data","price_note":"$0.0025 - half the $0.005 median weather price"}
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+@app.get("/v1/tx-receipt")
+async def tx_receipt(tx: str = Query(...)):
+    err=_validate_tx_params({"tx":tx})
+    if err: return JSONResponse(status_code=400,content={"error":err})
+    try:
+        rec=await _base_rpc("eth_getTransactionReceipt",[tx]); txn=await _base_rpc("eth_getTransactionByHash",[tx]); latest=int(await _base_rpc("eth_blockNumber",[]),16)
+        if not rec: return {"tx":tx,"status":"pending_or_not_found","confirmations":0}
+        blk=int(rec["blockNumber"],16); gas=int(rec.get("gasUsed","0x0"),16); gp=int(rec.get("effectiveGasPrice","0x0"),16)
+        return {"tx":tx,"status":"success" if rec.get("status")=="0x1" else "reverted","block":blk,"confirmations":max(0,latest-blk+1),"from":rec.get("from"),"to":rec.get("to"),"contract_created":rec.get("contractAddress"),"value_eth":int(txn["value"],16)/1e18 if txn else None,"gas_used":gas,"gas_cost_eth":gas*gp/1e18,"log_count":len(rec.get("logs") or []),"source":"Base public RPC","price_note":"$0.0025 - half median chain-read price"}
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+@app.get("/v1/web-read")
+async def web_read(url: str = Query(...)):
+    err=_validate_preflight_params({"url":url})
+    if err: return JSONResponse(status_code=400,content={"error":err})
+    try:
+        import re as _re, html as _html
+        status,headers,body=await _probe_url(url.strip(),max_bytes=262144)
+        if status>=400: return JSONResponse(status_code=502,content={"error":f"page returned HTTP {status}"})
+        text=body.decode("utf-8","ignore")
+        m=_re.search(r"<title[^>]*>(.*?)</title>",text,_re.I|_re.S); title=_html.unescape(_re.sub(r"\s+"," ",m.group(1))).strip()[:200] if m else ""
+        text=_re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>"," ",text,flags=_re.I|_re.S)
+        text=_html.unescape(_re.sub(r"<[^>]+>"," ",text)); text=_re.sub(r"\s+"," ",text).strip()
+        return {"url":url,"title":title,"text":text[:8000],"chars":min(len(text),8000),"truncated":len(text)>8000,"price_note":"$0.0025 - half median web-data price"}
+    except ValueError as e: return JSONResponse(status_code=400,content={"error":str(e)})
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
 
 @app.get("/robots.txt", response_class=PlainTextResponse, tags=["discovery"])
 async def robots_txt():
