@@ -1019,6 +1019,19 @@ INDEX402_VERIFY_HASH = os.environ.get(
 async def index402_verify():
     return PlainTextResponse(INDEX402_VERIFY_HASH, media_type="text/plain")
 
+# Wever Labs ownership proof (free claim). Serve only the public
+# claim_key issued by Wever, from env, so it can rotate without a
+# code change. Unset -> 404, never invent a value.
+@app.get("/.well-known/wever-router.json")
+async def wever_router_proof():
+    claim_key = os.environ.get("WEVER_CLAIM_KEY", "").strip()
+    if not claim_key:
+        return JSONResponse(status_code=404,
+                            content={"error": "not_configured"})
+    return {"claim_key": claim_key,
+            "service": "Revolution Agent API",
+            "base_url": BASE_URL}
+
 @app.get("/llms.txt", response_class=PlainTextResponse)
 async def llms_txt():
     return _llms_text()
@@ -4432,7 +4445,7 @@ async def community(request: Request):
 #   plus v1-style supportedInterfaces for newer clients.
 # =====================================================================
 BASE_URL = os.environ.get("BASE_URL", "https://revolution-agent-api.onrender.com")
-SERVICE_VERSION = "1.1.1"
+SERVICE_VERSION = "1.1.2"
 MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
 def _schema(props, required=None):
@@ -6284,7 +6297,7 @@ async def x402_service_manifest():
         "capabilities": ["token-safety", "trading-signals", "market-data",
                          "crypto", "risk-check", "agent-audit",
                          "research", "blackjack-coach"],
-        "pricing": {"currency": "USDC", "base": "0.014",
+        "pricing": {"currency": "USDC", "base": "0.01",
                     "unit": "request"},
         "endpoint": BASE_URL + "/v1/token-verdict",
         "service": "Revolution Agent API",
