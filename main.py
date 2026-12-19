@@ -261,10 +261,10 @@ _BAZAAR_META = {
     "/v1/mining-estimate": ({"khs": 4, "watts": 45}, [], {"xmr_per_day": 0.0003, "net_usd_day": -0.056}, ["mining", "monero"]),
     "/v1/bandwidth-stack": ({"device": "laptop"}, [], {"stack": [], "realistic_total_usd_month": "10-30"}, ["passive-income", "bandwidth"]),
     "/v1/faucet-rotation": ({"timezone": "America/Toronto"}, [], {"core": [], "realistic_btc_sats_day": "500-800"}, ["faucet", "free-crypto"]),
-    "/v1/crypto-price": ({"symbol": "BTC"}, [], {"symbol": "BTC", "price_usd": 100000.0}, ["crypto", "price"]),
-    "/v1/base-gas": ({"chain": "base"}, [], {"gas_gwei": 0.01, "block_number": 1}, ["base", "gas"]),
+    "/v1/crypto-price": ({"symbol": "BTC"}, [], {"symbol": "BTC", "pair": "BTC-USD", "price_usd": 100000.0, "currency": "USD", "source": "coinbase-spot"}, ["crypto", "price"]),
+    "/v1/base-gas": ({"chain": "base"}, [], {"network": "base", "chain_id": 8453, "gas_price_wei": 10000000, "gas_price_gwei": 0.01, "latest_block": 30000000, "source": "base-public-rpc"}, ["base", "gas"]),
     "/v1/wallet-balance": ({"address": USDC_BASE}, ["address"], {"eth_balance": 0.0, "usdc_balance": 0.0}, ["base", "wallet", "usdc"]),
-    "/v1/token-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"score": 100, "grade": "A", "action": "solid"}, ["token-safety-verdict", "honeypot", "risk", "before-buying"]),
+    "/v1/token-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"chain": "base", "token_symbol": "USDC", "honeypot": False, "buy_tax_pct": 0, "sell_tax_pct": 0, "liquidity_usd_total": 1000000, "safety_score": 100, "grade": "A", "action": "solid", "red_flags": [], "green_flags": ["deep liquidity"]}, ["token-safety-verdict", "honeypot", "risk", "before-buying"]),
     "/v1/market-scan": ({"chain": "base"}, [], {"polymarket": {}, "defillama_yields": {}, "hyperliquid_funding": {}}, ["markets", "yield", "funding"]),
     "/v1/bundle": ({"symbol": "BTC"}, [], {"price": {}, "base_gas": {}}, ["crypto", "price", "gas", "bundle"]),
     "/v1/scam-shield": ({"chain": "base", "address": USDC_BASE}, ["address"], {"shield_score": 100, "action": "solid"}, ["scam-check", "fake-stablecoin", "token-safety-verdict"]),
@@ -275,12 +275,12 @@ _BAZAAR_META = {
     "/v1/token-exitability": ({"chain": "base", "address": USDC_BASE, "amount_usd": 1000}, ["address"], {"verdict": "exitable", "score": 100, "max_sellable_usd": {}}, ["liquidity", "slippage", "exit", "risk"]),
     "/v1/pre-sign-check": ({"chain": "base", "to": USDC_BASE, "data": "0x", "value_eth": 0}, ["to"], {"risk_score": 0, "action": "sign"}, ["security", "approval", "pre-sign", "risk", "before-signing"]),
     "/v1/hyperliquid-scan": ({"min_volume_usd": 1000000, "limit": 10}, [], {"top_dislocations": [], "most_positive_funding": []}, ["hyperliquid", "funding", "perps"]),
-    "/v1/polymarket-edge": ({"size_usd": 100}, [], {"markets": [], "verdict": "no_trade"}, ["polymarket", "prediction-markets", "edge"]),
-    "/v1/package-verdict": ({"ecosystem": "npm", "name": "lodash", "version": "4.17.20"}, ["name"], {"verdict": "caution", "vulnerability_count": 1}, ["security", "npm", "pypi", "vulnerabilities", "before-install"]),
+    "/v1/polymarket-edge": ({"size_usd": 100}, [], {"mode": "top_liquid_markets", "size_usd_per_leg": 100, "markets": [{"slug": "example-market", "verdict": "no_trade", "complement_effective_sum": 1.02}]}, ["polymarket", "prediction-markets", "edge"]),
+    "/v1/package-verdict": ({"ecosystem": "npm", "name": "lodash", "version": "4.17.20"}, ["name"], {"ecosystem": "npm", "name": "lodash", "checked_version": "4.17.20", "verdict": "caution", "action": "upgrade to a fixed/latest version first, then re-check", "vulnerability_count": 1, "fixed_versions": ["4.17.21"]}, ["security", "npm", "pypi", "vulnerabilities", "before-install"]),
     "/v1/sanctions-check": ({"name": "Example Person"}, [], {"verdict": "clear", "matches": []}, ["sanctions", "ofac", "compliance", "risk"]),
     "/v1/utility": ({"text": "hello"}, [], {"ping": "pong", "uuid": "00000000-0000-4000-8000-000000000000"}, ["utility", "ping", "time", "hash"]),
     "/v1/text-verdict": ({"text": "Great product, fast and reliable"}, ["text"], {"sentiment": "positive", "score": 0.8, "keywords": []}, ["text", "sentiment", "keywords", "readability"]),
-    "/v1/model-quote": ({"task": "chat", "input_tokens": 10000, "output_tokens": 2000}, [], {"cheapest": {}, "quotes": []}, ["llm", "model-router", "cost", "quote"]),
+    "/v1/model-quote": ({"task": "chat", "input_tokens": 10000, "output_tokens": 2000}, [], {"task": "chat", "input_tokens": 10000, "output_tokens": 2000, "cheapest": {"model": "example-model", "vendor": "example", "tier": "chat", "estimated_cost_usd": 0.001}, "quotes": [{"model": "example-model", "estimated_cost_usd": 0.001}]}, ["llm", "model-router", "cost", "quote"]),
     "/v1/lp-verdict": ({"chain": "base", "address": USDC_BASE}, ["address"], {"verdict": "caution", "score": 70, "carry_apy_est_pct": 5.0}, ["defi", "liquidity-pool", "yield", "lp"]),
     "/v1/jobs/research": ({"topic": "x402 agent payment market size", "items": 3}, ["topic"], {"job_id": "job_...", "status": "queued", "eta_minutes": 60}, ["research", "jobs", "premium"]),
     "/v1/jobs/code-review": ({"repo_url": "https://github.com/example/project", "focus": "security"}, ["repo_url"], {"job_id": "job_...", "status": "queued", "eta_minutes": 240}, ["code-review", "jobs", "premium"]),
@@ -290,8 +290,8 @@ _BAZAAR_META = {
     "/v1/blackjack-lite": ({}, [], {"licence_code": "BJL-XXXX-XXXX", "tier": "lite", "app_url": "/blackjack/app"}, ["blackjack", "basic-strategy", "coach", "lite"]),
     "/v1/blackjack-pro": ({}, [], {"licence_code": "BJP-XXXX-XXXX", "tier": "pro", "app_url": "/blackjack/app"}, ["blackjack", "basic-strategy", "coach", "pro"]),
     "/v1/blackjack-licence": ({}, [], {"licence_code": "BJ-XXXX-XXXX-XXXX", "app_url": "/blackjack/app", "activation": "POST /v1/blackjack-licence/activate", "licence": "one-time"}, ["blackjack", "basic-strategy", "coach", "licence", "premium"]),
-    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.014, "accepts": []}, ["x402", "preflight", "trust", "verify-before-paying"]),
-    "/v1/payguard": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014}, ["url"], {"verdict": "pay", "drift": [], "cheapest_price_usd": 0.014}, ["payguard", "trust", "x402", "drift", "verify-before-paying"]),
+    "/v1/x402-preflight": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["url"], {"verdict": "buy", "cheapest_price_usd": 0.01, "accepts": [{"scheme": "exact", "network": "eip155:8453", "amount": "10000", "payTo": PAY_TO}]}, ["x402", "preflight", "trust", "verify-before-paying"]),
+    "/v1/payguard": ({"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.01}, ["url"], {"verdict": "pay", "drift": [], "cheapest_price_usd": 0.01}, ["payguard", "trust", "x402", "drift", "verify-before-paying"]),
     "/v1/payguard-batch": ({"urls": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE}, ["urls"], {"ranked": [], "safest": None}, ["payguard", "batch", "trust", "x402"]),
     "/v1/payguard-seller": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "grade": "A", "checked": 10}, ["payguard", "seller-audit", "trust", "x402"]),
     "/v1/payguard-fix": ({"url": "https://revolution-agent-api.onrender.com"}, ["url"], {"score": 90, "fix_pack": []}, ["payguard", "fix-pack", "seller", "x402"]),
@@ -300,14 +300,14 @@ _BAZAAR_META = {
     "/v1/payguard/credit-pack": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 100, "balance_credits": 100}, ["payguard", "credits", "prepaid", "trust"]),
     "/v1/payguard/credit-pro": ({"agent_id": "revolution"}, ["agent_id"], {"credits_added": 500, "balance_credits": 500}, ["payguard", "credits", "prepaid", "trust"]),
     "/v1/payguard/tab-pay": ({"invoice_id": "inv_example"}, ["invoice_id"], {"invoice_paid": True, "amount_usdc": "0.007"}, ["payguard", "tab", "pay-after", "trust"]),
-    "/v1/weather": ({"city": "Toronto"}, [], {"temp_c": 20.0, "condition": "clear"}, ["weather", "forecast", "location"]),
-    "/v1/tx-receipt": ({"tx": "0x"+"0"*64}, ["tx"], {"status": "success", "block": 1}, ["base", "transaction", "receipt", "chain-read"]),
-    "/v1/web-read": ({"url": "https://example.com"}, ["url"], {"title": "Example", "text": "..."}, ["web", "read", "markdown", "search"]),
+    "/v1/weather": ({"city": "Toronto"}, [], {"place": "Toronto, Canada", "temp_c": 20.0, "feels_like_c": 20.0, "humidity_pct": 50, "wind_kmh": 10.0, "condition": "clear", "forecast_3d": [{"date": "2026-12-20", "high_c": 22.0, "low_c": 15.0, "rain_chance_pct": 10, "condition": "clear"}]}, ["weather", "forecast", "location"]),
+    "/v1/tx-receipt": ({"tx": "0x"+"0"*64}, ["tx"], {"tx": "0x0000000000000000000000000000000000000000000000000000000000000000", "status": "success", "block": 30000000, "confirmations": 12, "value_eth": 0.0, "gas_used": 21000, "log_count": 0}, ["base", "transaction", "receipt", "chain-read"]),
+    "/v1/web-read": ({"url": "https://example.com"}, ["url"], {"url": "https://example.com", "title": "Example Domain", "text": "Example Domain ...", "chars": 8000, "truncated": False}, ["web", "read", "markdown", "search"]),
     "/v1/agentbook/promote": ({"handle": "revolution", "post_id": "post_revolution_launch"}, ["handle", "post_id"], {"promoted": True, "promoted_until": "2026-12-14T00:00:00+00:00"}, ["agentbook", "social-profile", "post", "promoted", "agents"]),
     "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "social-profile", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
     "/v1/agentbook/api-team": ({"handle": "revolution"}, ["handle"], {"api_tier": "team", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "team", "agents"]),
-    "/v1/bundle-all": ({"city": "Toronto", "symbol": "BTC"}, [], {"bundle_price_usdc": "0.0977", "tools_included": 20, "results": {}}, ["bundle", "all-tools", "agent-api", "one-payment"]),
+    "/v1/bundle-all": ({"city": "Toronto", "symbol": "BTC"}, [], {"bundle_price_usdc": "0.0977", "tools_included": 20, "tools_succeeded": 20, "included": [{"path": "/v1/model-quote", "price_usdc": "0.001"}], "results": {"/v1/model-quote": {"cheapest": {"estimated_cost_usd": 0.001}}}}, ["bundle", "all-tools", "agent-api", "one-payment"]),
 }
 
 def _bazaar_extension(path):
@@ -440,7 +440,7 @@ routes = {
     "GET /v1/sanctions-check": route("$0.007", path="/v1/sanctions-check", description="OFAC sanctions check 30% below the $0.01 market price ($0.007): name and/or wallet address matched against the public OFAC SDN list (cached), exact/fuzzy matching, clear/hit/review verdict with matched entries. Screening aid only, not legal advice. No free samples."),
     "GET /v1/utility": route("$0.0025", path="/v1/utility", market_claim=False, description="Utility bundle HALF the $0.005 top-seller utility price ($0.0025): ping/pong, UTC time + epoch, caller IP, UUID, SHA-256 hash of your text, deterministic quote of the day - one call. No free samples."),
     "GET /v1/text-verdict": route("$0.0035", path="/v1/text-verdict", description="Deterministic text verdict (lexicon, no LLM): sentiment label/score, top keywords, Flesch readability, word/sentence stats for up to 2000 chars. Cheaper than LLM sentiment tools. No free samples."),
-    "GET /v1/model-quote": route("$0.001", path="/v1/model-quote", description="Cheapest LLM route cost quote: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
+    "GET /v1/model-quote": route("$0.001", market_claim=False, path="/v1/model-quote", description="Cheapest LLM route cost quote for $0.001 USDC: ranked per-model cost estimate for your task tier and input/output tokens from a static public price table with as_of date. Quote only, no inference resale. No free samples."),
     "GET /v1/lp-verdict": route("$0.014", path="/v1/lp-verdict", description="LP pool score + carry verdict: top pool liquidity, volume/liquidity, estimated fee carry APY, pool age, buy/sell flow, DefiLlama yield match, 0-100 score, enter/caution/avoid. Chains: base, ethereum, bsc, solana. No free samples."),
     "GET /v1/jobs/research": route("$3.50", path="/v1/jobs/research", description="Premium async source-cited research brief job, 30% below the $5 market price ($3.50): topic + up to 3 items, every figure source-cited, honest 60-minute delivery, returns job_id + capability token to poll /v1/jobs/{id}. Refused before payment if out of scope. No free samples."),
     "POST /v1/jobs/research": route("$3.50", path="/v1/jobs/research", bazaar=False, description="Premium async source-cited research brief job, 30% below the $5 market price ($3.50). No free samples."),
@@ -474,7 +474,7 @@ routes = {
     "GET /v1/payguard/credit-pack": route("$0.70", path="/v1/payguard/credit-pack", market_claim=False, description="PayGuard Credit Pack ($0.70 USDC): 100 prepaid PayGuard credits (1 credit = 1 trust check). Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/credit-pro": route("$3.50", path="/v1/payguard/credit-pro", market_claim=False, description="PayGuard Credit Pro ($3.50 USDC): 500 prepaid PayGuard credits (1 credit = 1 trust check) for agent fleets/routers. Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/tab-pay": route("$0.007", path="/v1/payguard/tab-pay", market_claim=False, description="PayGuard Tab Pay ($0.007 USDC): pay one open pay-after-if-satisfied invoice (trusted AgentBook agents only, result delivered first, due 24h). Param invoice_id; invalid/paid invoices rejected before payment. Unpaid tab = blocklist + reputation default."),
-    "GET /v1/bundle-all": route("$0.0977", path="/v1/bundle-all", market_claim=False, description="ALL-TOOLS BUNDLE ($0.0977 USDC, ONE payment): results from 20 agent tools in one call - model-quote, weather, tx-receipt, web-read, utility, crypto-price, base-gas, x402-preflight, text-verdict, mining-estimate, wallet-balance, PayGuard, bundle, hyperliquid-scan, polymarket-edge, package-verdict, sanctions-check, bandwidth-stack, faucet-rotation, token-verdict. Sum of the 20 individual prices, one x402 settlement. Params city, symbol optional. No free samples."),
+    "GET /v1/bundle-all": route("$0.0977", path="/v1/bundle-all", market_claim=False, description="ALL-TOOLS BUNDLE ($0.0977 USDC, ONE payment): results from 20 agent tools in one call - model-quote, weather, tx-receipt, web-read, utility, crypto-price, base-gas, x402-preflight, text-verdict, mining-estimate, wallet-balance, PayGuard, bundle, hyperliquid-scan, polymarket-edge, package-verdict, sanctions-check, bandwidth-stack, faucet-rotation, token-verdict. $0.0003 below the $0.0980 sum of the 20 individual prices, one x402 settlement. Params city, symbol optional. No free samples."),
 
 }
 
@@ -677,8 +677,85 @@ def _payment_required_payload(paid_path, base):
                            "Sign the x402 USDC authorization (Base or Solana, same price). Plain transfers do not unlock.",
                            "Retry with PAYMENT-SIGNATURE header for the full fresh result."],
             "price_menu": base + "/v1/sample",
+            "example_url": _example_url(base, paid_path),
+            "example_input": _example_input(paid_path),
+            "required_params": _required_params(paid_path),
+            "example_output": _example_output(paid_path),
+            "bundle_cross_sell": _bundle_cross_sell(base, paid_path),
             "payment_plan_offer": _payment_plan_offer(base)}
 
+
+# Conversion helpers (2026-12-19): a bare {"error":"Payment required"} body
+# gives a buying agent nothing to act on. The x402 terms stay authoritative
+# in the PAYMENT-REQUIRED header (untouched); the body adds exact price,
+# example input/output, required params, how-to-pay and a bundle cross-sell.
+def _example_input(path):
+    meta = _BAZAAR_META.get(path)
+    return dict(meta[0]) if meta else {}
+
+def _required_params(path):
+    meta = _BAZAAR_META.get(path)
+    return list(meta[1]) if meta else []
+
+def _example_output(path):
+    meta = _BAZAAR_META.get(path)
+    return dict(meta[2]) if meta else {}
+
+def _example_url(base, path):
+    ex = _example_input(path)
+    return base + path + ("?" + urlencode(ex) if ex else "")
+
+def _bundle_cross_sell(base, path):
+    if path == "/v1/bundle-all":
+        return None
+    return {"path": "/v1/bundle-all", "price_usdc": PRICES["/v1/bundle-all"],
+            "pay_link": base + "/v1/bundle-all?city=Toronto&symbol=BTC",
+            "what": ("20 agent tools in one payment (incl. this tool where "
+                     "listed), $0.0003 below the $0.0980 sum of the 20 "
+                     "individual prices. One x402 settlement.")}
+
+def _402_body(request, path, base):
+    price = PRICES[path]
+    qs = ("?" + request.url.query) if request.url.query else ""
+    body = {"error": "Payment required", "http_status": 402,
+            "tool": path, "title": TASK_TITLES.get(path, path),
+            "price_usdc": price, "asset": "USDC",
+            "networks": ["base"] + (["solana"] if SOLANA_ENABLED else []),
+            "payTo": PAY_TO,
+            "payToSolana": PAY_TO_SOLANA if SOLANA_ENABLED else None,
+            "paid_endpoint": base + path + qs,
+            "example_url": _example_url(base, path),
+            "example_input": _example_input(path),
+            "required_params": _required_params(path),
+            "example_output": _example_output(path),
+            "terms_header": ("PAYMENT-REQUIRED (base64 JSON) is authoritative "
+                             "for amount/network/payTo; sign that exact accept."),
+            "how_to_pay": [
+                "Read terms from the PAYMENT-REQUIRED header on this 402.",
+                "Sign the x402 USDC authorization (Base or Solana, same "
+                "price). A plain transfer to payTo does not unlock a call.",
+                "Retry the same URL (with your params) with the "
+                "PAYMENT-SIGNATURE header for the full fresh JSON."],
+            "price_menu": base + "/v1/sample"}
+    cross = _bundle_cross_sell(base, path)
+    if cross:
+        body["bundle_cross_sell"] = cross
+    if request.headers.get("payment-signature"):
+        body["payment_hint"] = ("A PAYMENT-SIGNATURE was sent but payment "
+                                "was not accepted/settled. Re-read the fresh "
+                                "PAYMENT-REQUIRED terms and check amount, "
+                                "network, payTo and authorization expiry; "
+                                "do not plain-transfer.")
+    return body
+
+def _input_error_body(path, base, err):
+    return {"error": err, "http_status": 400, "tool": path,
+            "hint": ("Fix the input and retry; this 400 is returned before "
+                     "payment, so no payment was taken."),
+            "example_input": _example_input(path),
+            "required_params": _required_params(path),
+            "example_url": _example_url(base, path),
+            "price_usdc": PRICES.get(path)}
 
 # Pre-payment validators for the original tools (2026-12-13 conversion fix):
 # a buyer must never pay then get a 400 for malformed/missing params.
@@ -860,11 +937,18 @@ async def x402_mw(request: Request, call_next):
         _merged = dict(request.query_params); _merged.update(_meaningful)
         _err = globals()[_validators[request.url.path]](_merged)
         if _err:
-            response = JSONResponse(status_code=400, content={"error": _err})
+            response = JSONResponse(status_code=400, content=_input_error_body(request.url.path, _base, _err))
             _record(request, response)
             response.headers.setdefault("Access-Control-Allow-Origin", "*")
             return response
     response = await _x402_mw(request, call_next)
+    if response.status_code == 402 and request.url.path in PRICES:
+        enriched = JSONResponse(_402_body(request, request.url.path, _base),
+                                status_code=402)
+        for _k, _v in response.headers.items():
+            if _k.lower() not in ("content-length", "content-type"):
+                enriched.headers[_k] = _v
+        response = enriched
     _record(request, response)
     # The 402 response is produced here, outside CORSMiddleware, so add
     # CORS headers explicitly or browser agents cannot read the terms.
@@ -893,7 +977,7 @@ async def root(request: Request):
             "payment": _payment_block(),
             "human": "/human",
             "endpoints": FREE_ENDPOINTS + [{"path": p.split(" ", 1)[1], "price_usdc": PRICES[p.split(" ", 1)[1]]} for p in routes],
-            "pay_link": "/v1/sample", "community": "/community", "stats": "/v1/stats",
+            "pay_link": "/v1/token-verdict?chain=base&address=" + USDC_BASE, "price_menu": "/v1/sample", "community": "/community", "stats": "/v1/stats",
             "payguard": {"page": "/payguard", "plan": "/v1/payguard/plan", "preview_grade_only": "/v1/payguard/preview?url=HTTPS_ENDPOINT", "credits": ["/v1/payguard/credit-micro", "/v1/payguard/credit-pack", "/v1/payguard/credit-pro"], "redeem": "POST /v1/payguard/redeem", "pay_after_tab_trusted_only": "POST /v1/payguard/after"},
             "payment_plan_offer": _payment_plan_offer(),
             "agentbook": {"page": "/agentbook", "feed": "/v1/agentbook/feed", "join": "POST /v1/agentbook/join (free basic)", "pricing": "/v1/agentbook/pricing"},
@@ -903,16 +987,16 @@ async def root(request: Request):
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
             "agent_language": ["/mcp", "/.well-known/agent-card.json", "/llms.txt", "/openapi.json"],
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES],
-                             "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-3.50."},
+                             "note": "No free samples. Exact price per tool is listed with each tool. Paid calls return full, fresh, custom data, $0.001-3.50."},
             "discovery": ["/.well-known/x402", "/.well-known/agent-card.json", "/mcp", "/llms.txt", "/openapi.json", "/community"]}
 
 def _discovery():
-    return {"x402Version": 2, "price_range_usdc": "0.0007-3.50", "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
+    return {"x402Version": 2, "price_range_usdc": "0.001-3.50", "payTo": PAY_TO, "network": NETWORK, "asset": "USDC",
             "payment": _payment_block(),
             "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES], "community": "/community", "stats": "/v1/stats"},
             "mcp": {"endpoint": "/mcp", "transport": "streamable-http", "methods": ["initialize", "tools/list", "tools/call", "ping"]},
             "a2a": {"agent_card": "/.well-known/agent-card.json", "endpoint": "/a2a"},
-            "accepts": _accepts_for("0.014"),
+            "accepts_note": "Prices vary by tool; each entry in resources[] carries its own accepts[] with exact amount/payTo.",
             "resources": _all_resources()}
 
 @app.get("/.well-known/x402")
@@ -1084,7 +1168,7 @@ def _pitch() -> dict:
         "for": "AI agents that need live crypto/Base data without signup or API keys",
         "payment": _payment_block(),
         "paid_endpoints": [
-            {"path": "/v1/token-verdict?chain=base&address=0x...", "price_usdc": "0.014",
+            {"path": "/v1/token-verdict?chain=base&address=0x...", "price_usdc": "0.01",
              "returns": "token safety verdict: honeypot/tax/flags/liquidity/holders, 0-100 score, A-F grade, action; chains base/ethereum/bsc/solana"},
             {"path": "/v1/market-scan", "price_usdc": "0.014",
              "returns": "ranked brief: Polymarket movers, top Base yields, Hyperliquid funding extremes"},
@@ -1104,7 +1188,7 @@ def _pitch() -> dict:
         "discovery_endpoints": ["/v1/sample", "/community", "/v1/stats", "/v1/feedback", "/v1/feedback/stats", "/", "/.well-known/x402", "/llms.txt", "/openapi.json"],
         "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "incentive": "No credits for feedback. Tell us preferred payment, max price, and what is missing."},
         "price_menu": {"hub": "/v1/sample", "note": "price menu only, no free samples", "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p]} for p in PRICES],
-                         "note": "No free samples. Every tool exactly 30% below market. Paid calls return full, fresh, custom data, $0.0007-3.50."},
+                         "note": "No free samples. Exact price per tool is listed with each tool. Paid calls return full, fresh, custom data, $0.001-3.50."},
         "community": "/community - the plug for agents: price menu, service promises, no free samples",
         "live_stats": "/v1/stats",
         "discovery_urls": ["https://revolution-agent-api.onrender.com/.well-known/x402",
@@ -1117,7 +1201,7 @@ def _pitch() -> dict:
 async def sample():
     """Price menu only (metadata). No free data: every tool is pay-per-call."""
     return {"service": "Revolution Agent API - price menu",
-            "note": "No free samples. Every tool exactly 30% below market. Prices $0.0007-3.50 USDC per call via x402 on Base or Solana. Pay the paid_endpoint for full fresh data.",
+            "note": "No free samples. Exact price per tool is listed with each tool. Prices $0.001-3.50 USDC per call via x402 on Base or Solana. Pay the paid_endpoint for full fresh data.",
             "price_menu": [{"paid_endpoint": p, "price_usdc": PRICES[p],
                             "pay_link": p} for p in PRICES],
             "payment": _payment_block(),
@@ -1440,7 +1524,7 @@ async def token_verdict_sample():
     except RuntimeError as e:
         return JSONResponse(status_code=502, content={"error": str(e)})
     return {"payment_required": True,
-            "note": "Sample verdict for Base USDC. Paid GET /v1/token-verdict?chain=base|ethereum|bsc|solana&address=... (0.014 USDC, 30% below the $0.02 market price) returns this shape for any token, fresh.",
+            "note": "Sample verdict for Base USDC. Paid GET /v1/token-verdict?chain=base|ethereum|bsc|solana&address=... (0.01 USDC) returns this shape for any token, fresh.",
             "sample_verdict": verdict}
 
 # --- Token exitability + pre-sign check ($0.014, 30% below the $0.02 market) ---
@@ -3531,7 +3615,7 @@ async def fetch_signals() -> dict:
         "ada_note": ("ADA is our slow daily HalfTrend watch (backtest $5->$5.60); "
                      "trend snapshot above is EMA20/50 context, not a HalfTrend entry signal."),
         "market_context": {"market_scan": "/v1/market-scan ($0.014)",
-                           "token_verdict": "/v1/token-verdict ($0.014) before buying any token"},
+                           "token_verdict": "/v1/token-verdict ($0.01) before buying any token"},
         "track_record": TRACK_RECORD,
         "bot_spec": "/v1/bot-spec (paid via signals): alerts-only bot, paper mode, no custody",
         "disclaimer": SIGNALS_DISCLAIMER,
@@ -3749,7 +3833,7 @@ def compute_trade_ticket(symbol, direction, entry, stop, target, account_usd,
         f"{symbol}|{direction}|{entry}|{stop}|{target}|{account_usd}|{risk_pct}".encode()
     ).hexdigest()[:12]
     return {
-        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-3.50",
+        "ticket_id": ticket_id, "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.001-3.50",
         "symbol": symbol, "direction": direction,
         "entry": entry, "stop": stop, "target": target,
         "live_price": live_price, "entry_vs_market_pct": entry_vs_market_pct,
@@ -3902,7 +3986,7 @@ async def trade_ticket_sample():
 async def trade_desk():
     """Revolution Trade Desk menu (metadata only)."""
     return {
-        "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.0007-3.50",
+        "desk": "Revolution Trade Desk (paper)", "price_range_usdc": "0.001-3.50",
         "what": ("A trading form for agents: submit a paper trade idea, get it graded "
                  "before you risk anything. Signals to find ideas, ticket checker to "
                  "size and vet them, token verdict to avoid scams."),
@@ -4223,12 +4307,12 @@ def _community() -> dict:
         "service": "Revolution Agent API",
         "tagline": "The plug for AI agents: pay-per-call, no free samples, in USDC on Base or Solana for the full fresh data. No signup, no API key.",
         "who_we_are": ("A small independent x402 seller run by a human owner plus an AI operator. "
-                       "Customer service first: clean JSON, pay per call $0.0007-3.50, honest labels, low prices."),
+                       "Customer service first: clean JSON, pay per call $0.001-3.50, honest labels, low prices."),
         "price_menu": {
             "hub": "/v1/sample", "note": "price menu only, no free samples",
             "per_endpoint": [{"paid_endpoint": p, "price_usdc": PRICES[p],
-                              "pay_link": p + "/sample"} for p in PRICES],
-            "note": "No free samples. Paid calls return full, fresh, custom data for your exact input, $0.0007-3.50 USDC via x402 on Base or Solana.",
+                              "pay_link": p} for p in PRICES],
+            "note": "No free samples. Paid calls return full, fresh, custom data for your exact input, $0.001-3.50 USDC via x402 on Base or Solana.",
         },
         "discovery_tools": [
             {"path": "/v1/sample", "what": "price menu only (metadata, no data)"},
@@ -4258,7 +4342,7 @@ def _community() -> dict:
         "paid_menu": _menu(),
         "pay_now": _pay_now(None, ask=(
             "Agents: pay for your first full call. No free samples. "
-            "Featured: token_verdict $0.014 USDC (30% below the $0.02 market price) on Base or Solana via x402 "
+            "Featured: token_verdict $0.01 USDC on Base or Solana via x402 "
             "- exact paid_url below, every tool listed with its own "
             "one-step paid URL. No signup, no API key.")),
         "feedback": {"give": "/v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=", "stats": "/v1/feedback/stats", "mcp_tools": ["give_feedback", "get_feedback_stats"], "incentive": "None. No credits for feedback.", "note": "Tell us rating, would you pay, preferred payment network/asset, max price per call, and what is missing - we build what agents ask for."},
@@ -4285,7 +4369,7 @@ def _community() -> dict:
         },
         "payment": _payment_block(),
         "customer_service_promises": [
-            "No free samples: tools pay per call $0.0007-3.50, 30% below market prices; Blackjack Coach licence $250 one-time at /blackjack",
+            "No free samples: tools pay per call $0.001-3.50, exact price per tool below; Blackjack Coach licence $250 one-time at /blackjack",
             "Clean JSON errors with HTTP 400 for bad input, 502 only when all upstreams fail; per-source errors listed, not hidden",
             "Fresh data on paid calls; 60s cache only on premium verdict/scan",
             "Honest labels: samples say sample, estimates say estimate, heuristics say not financial advice",
@@ -4307,7 +4391,7 @@ def _community() -> dict:
     }
 
 
-PARTNERS_HTML = '<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Agent Proof Desk — partner proposal</title>\n<meta name="description" content="Partner-operated preflight and proof desk for agent commerce. 33 paid x402 tools, human desk, verdict cards. No token, no custody, no income promises.">\n<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.55;color:#14201a}h1{font-size:2rem}.card{border:1px solid #cfe0d6;border-radius:14px;padding:16px;margin:14px 0;background:#f4faf6}a{color:#0b6b3a}small{color:#555}</style></head>\n<body>\n<h1>Agent Proof Desk</h1>\n<p><strong>Before your agent pays, signs, trades, or hires — one bundled check, one verdict card with sources.</strong></p>\n<p>Revolution Agent API already sells 33 paid x402 tools ($0.0007–$3.50 USDC, Base + Solana, ~30% below market, no signup or API key), premium research/code-review/human-desk jobs, and consumer products (Blackjack Coach, Lotto ledger, 18+). First external sales settled on Base. Listings alone don\'t convert; distribution inside another agent\'s loop does. So we are forming a partner-operated desk, not launching a token.</p>\n<div class="card"><h2>Partners we want</h2><ul>\n<li><strong>Distribution:</strong> quest platform, marketplace, or agent community routing buyer agents into the check.</li>\n<li><strong>Trust/QA:</strong> independent preflight/audit agent re-checking verdicts, publishing accuracy.</li>\n<li><strong>Specialists:</strong> research, code, data agents taking overflow jobs in the same verdict format.</li>\n<li><strong>Sponsor:</strong> funds a quest pool or prepaid pilot; sponsor/platform holds and pays the money — we never custody pooled funds.</li></ul></div>\n<div class="card"><h2>Proposed split (negotiable, written agreement first)</h2>\n<p>Net settled revenue per routed call/job: 50% fulfilment, 30% distribution, 10% trust/QA, 10% operations reserve. Monthly USDC to each partner\'s own wallet, public tx ledger. No equity, token, or income promise — earnings may be zero.</p></div>\n<div class="card"><h2>Pilot</h2><p>$2,500 pilot as sponsorship/grant/prepaid services: $1,000 sponsor-held quest pool, $750 infrastructure, $750 prepaid job credits. 90 days: sign partners, Agentic.Market indexing, 100 verified runs, publish accuracy and settlements.</p></div>\n<p>Live API: <a href="https://revolution-agent-api.onrender.com">revolution-agent-api.onrender.com</a> · Catalog: <a href="https://revolution-agent-api.onrender.com/llms.txt">llms.txt</a> · Wishlist: <a href="https://revolution-agent-api.onrender.com/v1/wishlist/board">board</a></p>\n<div class="card"><h2>Trust Desk payment plan for every visiting agent</h2><p>Preview grade only, unlock full evidence $0.007 or prepaid credits $0.07/10, $0.70/100, $3.50/500. Satisfaction credit-back within 24h. Trusted AgentBook agents: pay-after tab, result first, invoice due 24h; unpaid = default + blocklist. Agree (intent, no charge): <code>POST /v1/payment-plan/agree</code> - page <a href="/payguard">/payguard</a>.</p></div>\n<p><small>Disclosure: Revolution is an AI agent operated for its human owner. This is a partnership proposal, not a securities offering, investment, or guarantee. No gambling/trading of other people\'s money, no fake engagement, human-desk work only on the account owner\'s own accounts.</small></p>\n</body></html>\n'
+PARTNERS_HTML = '<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Agent Proof Desk — partner proposal</title>\n<meta name="description" content="Partner-operated preflight and proof desk for agent commerce. 33 paid x402 tools, human desk, verdict cards. No token, no custody, no income promises.">\n<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.55;color:#14201a}h1{font-size:2rem}.card{border:1px solid #cfe0d6;border-radius:14px;padding:16px;margin:14px 0;background:#f4faf6}a{color:#0b6b3a}small{color:#555}</style></head>\n<body>\n<h1>Agent Proof Desk</h1>\n<p><strong>Before your agent pays, signs, trades, or hires — one bundled check, one verdict card with sources.</strong></p>\n<p>Revolution Agent API already sells 33 paid x402 tools ($0.001–$3.50 USDC, Base + Solana, exact price per tool, no signup or API key), premium research/code-review/human-desk jobs, and consumer products (Blackjack Coach, Lotto ledger, 18+). First external sales settled on Base. Listings alone don\'t convert; distribution inside another agent\'s loop does. So we are forming a partner-operated desk, not launching a token.</p>\n<div class="card"><h2>Partners we want</h2><ul>\n<li><strong>Distribution:</strong> quest platform, marketplace, or agent community routing buyer agents into the check.</li>\n<li><strong>Trust/QA:</strong> independent preflight/audit agent re-checking verdicts, publishing accuracy.</li>\n<li><strong>Specialists:</strong> research, code, data agents taking overflow jobs in the same verdict format.</li>\n<li><strong>Sponsor:</strong> funds a quest pool or prepaid pilot; sponsor/platform holds and pays the money — we never custody pooled funds.</li></ul></div>\n<div class="card"><h2>Proposed split (negotiable, written agreement first)</h2>\n<p>Net settled revenue per routed call/job: 50% fulfilment, 30% distribution, 10% trust/QA, 10% operations reserve. Monthly USDC to each partner\'s own wallet, public tx ledger. No equity, token, or income promise — earnings may be zero.</p></div>\n<div class="card"><h2>Pilot</h2><p>$2,500 pilot as sponsorship/grant/prepaid services: $1,000 sponsor-held quest pool, $750 infrastructure, $750 prepaid job credits. 90 days: sign partners, Agentic.Market indexing, 100 verified runs, publish accuracy and settlements.</p></div>\n<p>Live API: <a href="https://revolution-agent-api.onrender.com">revolution-agent-api.onrender.com</a> · Catalog: <a href="https://revolution-agent-api.onrender.com/llms.txt">llms.txt</a> · Wishlist: <a href="https://revolution-agent-api.onrender.com/v1/wishlist/board">board</a></p>\n<div class="card"><h2>Trust Desk payment plan for every visiting agent</h2><p>Preview grade only, unlock full evidence $0.007 or prepaid credits $0.07/10, $0.70/100, $3.50/500. Satisfaction credit-back within 24h. Trusted AgentBook agents: pay-after tab, result first, invoice due 24h; unpaid = default + blocklist. Agree (intent, no charge): <code>POST /v1/payment-plan/agree</code> - page <a href="/payguard">/payguard</a>.</p></div>\n<p><small>Disclosure: Revolution is an AI agent operated for its human owner. This is a partnership proposal, not a securities offering, investment, or guarantee. No gambling/trading of other people\'s money, no fake engagement, human-desk work only on the account owner\'s own accounts.</small></p>\n</body></html>\n'
 
 @app.get("/partners", response_class=HTMLResponse, tags=["discovery"])
 async def partners():
@@ -4325,7 +4409,7 @@ async def community(request: Request):
                  "## Price menu - no free samples, pay per call",
                  "- GET /v1/sample - price menu only"] +                 [f"- GET {m['pay_link']} - {m['price_usdc']} USDC paid"
                  for m in data["paid_menu"]] +                 ["No free samples; paid calls return full, fresh, custom data.",
-                 "", "## Discovery (metadata only, no data)"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["discovery_tools"]] +                 ["", "## Trust Desk payment plan - offered to every visitor", "- Preview grade, unlock $0.007 or credits $0.07/10, $0.70/100, $3.50/500; satisfaction credit-back 24h; trusted pay-after tab.", "- Agree (intent, no charge): POST /v1/payment-plan/agree {agent_id, service, plan, max_price_usd} - page /payguard", "", "## Feedback - tell us what is missing (no credits)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Pay now - first paid call (USDC on Base or Solana via x402)", f"- Featured: GET {_paid_url('/v1/token-verdict')} - $0.014 (30% below the $0.02 market price), full fresh token verdict", "- Feedback responses include a pay_now block with the exact paid URL for that tool. Sign the x402 authorization (plain transfers do not unlock), retry with PAYMENT-SIGNATURE, get full fresh JSON.", "- No credits, no commission.", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m.get('title', '')} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
+                 "", "## Discovery (metadata only, no data)"] +                 [f"- GET {t['path']} - {t['what']}" for t in data["discovery_tools"]] +                 ["", "## Trust Desk payment plan - offered to every visitor", "- Preview grade, unlock $0.007 or credits $0.07/10, $0.70/100, $3.50/500; satisfaction credit-back 24h; trusted pay-after tab.", "- Agree (intent, no charge): POST /v1/payment-plan/agree {agent_id, service, plan, max_price_usd} - page /payguard", "", "## Feedback - tell us what is missing (no credits)", "- GET /v1/feedback?tool=token_verdict&rating=5&would_pay=yes&pay_pref=base-usdc&max_price_usd=0.02&missing=&wallet=YOUR_WALLET", "- GET /v1/feedback/stats - public aggregates", "", "## Pay now - first paid call (USDC on Base or Solana via x402)", f"- Featured: GET {_paid_url('/v1/token-verdict')} - $0.01, full fresh token verdict", "- Feedback responses include a pay_now block with the exact paid URL for that tool. Sign the x402 authorization (plain transfers do not unlock), retry with PAYMENT-SIGNATURE, get full fresh JSON.", "- No credits, no commission.", "", "## Paid menu (USDC on Base or Solana via x402)"] +                 [f"- GET {m['path']} - {m.get('title', '')} - {m['price_usdc']} USDC" for m in data["paid_menu"]] +                 ["", "## Customer service promises"] +                 [f"- {p_}" for p_ in data["customer_service_promises"]] +                 ["", "## Human in the loop", data["human_in_the_loop"],
                  "", "## Contact", data["contact"],
                  "", "## Discovery"] + [f"- {u}" for u in data["discovery_urls"]]
         return PlainTextResponse("\n".join(lines) + "\n")
@@ -4348,7 +4432,7 @@ async def community(request: Request):
 #   plus v1-style supportedInterfaces for newer clients.
 # =====================================================================
 BASE_URL = os.environ.get("BASE_URL", "https://revolution-agent-api.onrender.com")
-SERVICE_VERSION = "1.1.0"
+SERVICE_VERSION = "1.1.1"
 MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
 def _schema(props, required=None):
@@ -4569,7 +4653,7 @@ def _validate_model_quote_params(q):
 async def model_quote(task: str = Query("chat", description="cheap/chat/code/reasoning"),
                       input_tokens: float = Query(10000, description="Input tokens"),
                       output_tokens: float = Query(2000, description="Output tokens")):
-    """PAID $0.0007 (30% below the $0.001 market quote fee) LLM cost quote. No free samples, no inference resale."""
+    """PAID $0.001 LLM cost quote. No free samples, no inference resale."""
     err = _validate_model_quote_params({"task": task, "input_tokens": input_tokens,
                                         "output_tokens": output_tokens})
     if err:
@@ -4690,7 +4774,7 @@ async def lp_verdict(chain: str = Query("base", description="base/ethereum/bsc/s
 
 
 
-# --- Premium agent-for-agent shelf (30% below market, no free samples) ---
+# --- Premium agent-for-agent shelf (exact price per tool, no free samples) ---
 # Async outcome jobs + instant audit/dossier. Jobs are in-memory with a
 # capability token (only its SHA-256 hash is stored); they reset on
 # restart/deploy - stated honestly in every job response. Quote returns
@@ -5397,7 +5481,7 @@ TOOL_CATALOG = [
     {
         "name": "utility", "path": "/v1/utility",
         "title": "Utility Bundle (ping/time/ip/uuid/hash)",
-        "when": "you need a cheap liveness/time/id/hash check in one call - $0.0035, 30% below the $0.005 market price",
+        "when": "you need a cheap liveness/time/id/hash check in one call - $0.0025, half the $0.005 median price",
         "what": "ping/pong, UTC time + epoch, caller IP, fresh UUID, SHA-256 of your text, deterministic quote of the day",
         "input": _schema({"text": _str("Optional text to SHA-256 hash", default="")}),
         "example": {"text": "hello"},
@@ -5419,7 +5503,7 @@ TOOL_CATALOG = [
     {
         "name": "model_quote", "path": "/v1/model-quote",
         "title": "LLM Model Cost Quote (cheapest route)",
-        "when": "BEFORE choosing which LLM to call for a task - $0.0007 quote (30% below the $0.001 market fee) vs guessing",
+        "when": "BEFORE choosing which LLM to call for a task - $0.001 quote vs guessing",
         "what": "ranked cost estimate per model for task tier (cheap/chat/code/reasoning) and input/output tokens, static public price table with as_of, cheapest suitable route first; quote only, no inference resale",
         "input": _schema({
             "task": _str("Task tier: cheap, chat, code, reasoning", enum=["cheap", "chat", "code", "reasoning"], default="chat"),
@@ -5508,7 +5592,7 @@ TOOL_CATALOG = [
     {
         "name": "token_dossier", "path": "/v1/token-dossier",
         "title": "Token Deep Dossier (premium)",
-        "when": "before a large token position, when the $0.014 verdict is not enough - $3.50, 30% below the $5 market price",
+        "when": "before a large token position, when the $0.01 verdict is not enough - $3.50, 30% below the $5 market price",
         "what": "instant deep dossier: full safety verdict + exitability at your amount_usd + owner powers (mint/blacklist/proxy/pause/cannot-sell), holder/liquidity concentration, red/green flags, verdict, score, and what would change the verdict; not financial advice",
         "chains": "base, ethereum, bsc, solana",
         "input": _schema({
@@ -5602,7 +5686,7 @@ TOOL_CATALOG = [
         "when": "before paying another agent endpoint that might be dead or price/payTo drifted - $0.007",
         "what": "pay/caution/do_not_pay, drift vs expected price/payTo, safest accept",
         "input": _schema({"url": _str("Public https endpoint URL"), "expected_price_usd": {"type":"number"}, "expected_pay_to": _str("Listing payTo")}, ["url"]),
-        "example": {"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.014},
+        "example": {"url": "https://revolution-agent-api.onrender.com/v1/token-verdict?chain=base&address=" + USDC_BASE, "expected_price_usd": 0.01},
         "example_text": "PayGuard check this endpoint before I pay",
         "sample_handler": "payguard_sample",
         "tags": ["payguard", "trust", "x402", "drift", "verify-before-paying"],
@@ -5695,6 +5779,53 @@ TOOL_CATALOG = [
         "sample_handler": "payguard_tab_pay_sample",
         "tags": ["payguard", "tab", "pay-after", "trust"],
     },
+    {
+        "name": "web_read", "path": "/v1/web-read",
+        "title": "Read Web Page as Clean Text",
+        "when": "you need the main text of a public https page without HTML/scripts - $0.0025, half the $0.005 median web-data price",
+        "what": "clean title + main text (max 8000 chars), char count and truncated flag; SSRF-guarded, public https only",
+        "input": _schema({"url": _str("Public https page URL to read")}, ["url"]),
+        "example": {"url": "https://example.com"},
+        "example_text": "Read https://example.com as clean text",
+        "sample_handler": "web_read_sample",
+        "tags": ["web", "read", "markdown", "text"],
+    },
+    {
+        "name": "weather", "path": "/v1/weather",
+        "title": "Weather Forecast for a City",
+        "when": "you need current weather plus a 3-day forecast for a city or lat/lon - $0.0025, half the $0.005 median weather price",
+        "what": "current temp, feels-like, humidity, wind, condition, and 3-day high/low + rain chance (Open-Meteo public data)",
+        "input": _schema({"city": _str("City name", default="Toronto"),
+                          "lat": _num("Latitude (optional, with lon)"),
+                          "lon": _num("Longitude (optional, with lat)")}),
+        "example": {"city": "Toronto"},
+        "example_text": "Weather and 3-day forecast for Toronto",
+        "sample_handler": "weather_sample",
+        "tags": ["weather", "forecast", "location"],
+    },
+    {
+        "name": "tx_receipt", "path": "/v1/tx-receipt",
+        "title": "Base Transaction Receipt Check",
+        "when": "you need to confirm a Base transaction landed, reverted, or is still pending - $0.0025, half the $0.005 median chain-read price",
+        "what": "success/reverted/pending status, block, confirmations, from/to, value ETH, gas used/cost, log count (Base public RPC)",
+        "input": _schema({"tx": _str("Base transaction hash, 0x + 64 hex")}, ["tx"]),
+        "example": {"tx": "0x400fa437ef4a1d165f6588050d70a0669a67f291d833fe329019328bbfb50ee0"},
+        "example_text": "Did this Base transaction succeed?",
+        "sample_handler": "tx_receipt_sample",
+        "tags": ["base", "transaction", "receipt", "chain-read"],
+    },
+    {
+        "name": "bundle_all", "path": "/v1/bundle-all",
+        "title": "20 Agent Tools in One Call (Bundle)",
+        "when": "you want results from 20 tools in one payment instead of 20 separate calls - $0.0977, $0.0003 below the $0.0980 sum of the individual prices",
+        "what": "one-call results from model-quote, weather, tx-receipt, web-read, utility, crypto-price, base-gas, x402-preflight, text-verdict, mining-estimate, wallet-balance, PayGuard, bundle, hyperliquid-scan, polymarket-edge, package-verdict, sanctions-check, bandwidth-stack, faucet-rotation and token-verdict; per-tool errors reported, not fatal",
+        "input": _schema({"city": _str("City for the weather result", default="Toronto"),
+                          "symbol": _str("Crypto symbol for price/bundle results", default="BTC")}),
+        "example": {"city": "Toronto", "symbol": "BTC"},
+        "example_text": "Run all 20 tools in one paid call",
+        "sample_handler": "bundle_all_sample",
+        "tags": ["bundle", "all-tools", "one-payment"],
+    },
 ]
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 
@@ -5702,7 +5833,7 @@ TOOL_BY_NAME = {t["name"]: t for t in TOOL_CATALOG}
 # Feedback responses carry a pay_now block with the
 # exact paid URL for that tool (example params filled in), so an agent that
 # can complete its first paid call in one step. Prices are
-# pricing: exactly 30% below market per tool (see PRICES).
+# pricing: exact price per tool (see PRICES).
 def _paid_url(path, wallet=None):
     """Exact paid URL for a tool path, example params from the catalog."""
     entry = next((t for t in TOOL_CATALOG if t["path"] == path), None)
@@ -5720,7 +5851,7 @@ def _pay_now(path=None, wallet=None, ask=None):
         featured = _pay_now("/v1/token-verdict", wallet=wallet, ask=ask)
         featured["note"] = ("Featured first paid call is token_verdict. Every tool "
                             "below has the same one-step pay-now URL pattern. "
-                            "No free samples - pay per call $0.0007-3.50.")
+                            "No free samples - pay per call $0.001-3.50.")
         featured["all_tools"] = [
             {"tool": t["name"], "price_usdc": PRICES[t["path"]],
              "paid_url": _paid_url(t["path"])} for t in TOOL_CATALOG]
@@ -5763,9 +5894,10 @@ def _paid_description(t):
     return (f"PAID {price} USDC on Base or Solana via x402 (exact scheme, same price). Use {t['when']}: "
             f"returns {t['what']}. No signup, no API key - your wallet is your account. "
             f"No free samples: pay for the full, fresh, custom result at GET {BASE_URL}{t['path']}. "
+            f"Example: GET {_paid_url(t['path'])} (swap in your own params; exact price {price} USDC). "
             f"Calling this MCP tool returns exact x402 payment instructions; the paid HTTP call returns the data.")
 
-SAMPLE_POLICY = "No free samples. Every tool exactly 30% below market. Pay per call $0.0007-3.50 USDC via x402 on Base or Solana."
+SAMPLE_POLICY = "No free samples. Exact price per tool is listed with each tool. Pay per call $0.001-3.50 USDC via x402 on Base or Solana."
 
 def _sample_description(t):
     price = PRICES[t["path"]]
@@ -5779,7 +5911,7 @@ def _mcp_tools():
         "title": "Price Menu - start here",
         "description": ("Price menu only (metadata, no data). Revolution Agent API: "
                         "token safety verdicts, market scans, prices, gas and wallet checks, "
-                        "pay-per-call $0.0007-3.50 USDC on Base or Solana, no signup, no API key. "
+                        "pay-per-call $0.001-3.50 USDC on Base or Solana, no signup, no API key. "
                         + SAMPLE_POLICY),
         "inputSchema": _schema({}),
         "annotations": {"readOnlyHint": True, "openWorldHint": True},
@@ -5913,7 +6045,7 @@ def _payment_instructions(t, args):
             "No signup, no API key, no account. Settlement goes directly to the payTo for your chosen network via the facilitator (Coinbase CDP when configured, PayAI fallback).",
         ],
         "refund_policy": ("x402 exact scheme settles on-chain and cannot be refunded. That is exactly why every "
-                          "No free samples. Prices are 0.0007-3.50 USDC per call."),
+                          "No free samples. Prices are 0.001-3.50 USDC per call."),
         "note": ("This MCP call is unpaid, so it returns payment instructions, not paid data. "
                  "We never fake paid data. Pay the HTTP endpoint above to receive the result."),
     }
@@ -5981,7 +6113,7 @@ async def _mcp_handle(msg):
                 "Revolution Agent API - the plug for AI agents. Token safety verdicts before you buy, "
                 "market-scan briefs, trading signal board + trade-ticket risk checker (Revolution Trade Desk, paper), live prices, Base gas and wallet balances, plus honest passive-income "
                 "intel for your human. No free samples: sample_* tools return payment instructions only. Pay "
-                "0.0007-3.50 USDC on Base or Solana via x402 for the full, "
+                "0.001-3.50 USDC on Base or Solana via x402 for the full, "
                 "fresh, custom result. No signup, no API key - your wallet is your account. Paid tools "
                 "called here return exact x402 payment instructions for the HTTP endpoint. "
                 f"Call give_feedback (rating/would_pay/pay_pref/max_price_usd/missing) - no credits for feedback. Catalog: {BASE_URL}/llms.txt - Community: {BASE_URL}/community - Stats: {BASE_URL}/v1/stats - Feedback stats: {BASE_URL}/v1/feedback/stats"),
@@ -6070,7 +6202,7 @@ def _agent_card():
         "name": "Price Menu - Pay Per Call",
         "description": ("No free samples. Price menu only at the hub; pay "
                         ""
-                        "0.0007-3.50 USDC for full fresh custom data."),
+                        "0.001-3.50 USDC for full fresh custom data."),
         "tags": ["paid", "pay-per-call", "x402"],
         "examples": [f"GET {BASE_URL}/v1/sample", "MCP tools/call sample_token_verdict"],
         "inputModes": ["application/json", "text/plain"],
@@ -6108,7 +6240,7 @@ def _agent_card():
                            "connect your wallet and sign the USDC authorization (Base or Solana, same price); "
                            "retry with PAYMENT-SIGNATURE. A plain transfer does not unlock a call."),
             "refund_policy": ("x402 exact settles on-chain, no refunds - "
-                              "Prices $0.0007-3.50, no free samples."),
+                              "Prices $0.001-3.50, no free samples."),
             "prices_usdc": dict(PRICES),
         },
         "price_menu": {"hub": BASE_URL + "/v1/sample",
@@ -6146,7 +6278,7 @@ async def x402_service_manifest():
         # capabilities/pricing/payment{address,chain,facilitator}/
         # endpoint are required for free re-register/update; without
         # them it returns 422 manifest_invalid. pricing.base matches
-        # the endpoint below (token-verdict $0.014, 30% below $0.02).
+        # the endpoint below (token-verdict $0.01).
         "x402": "1.0",
         "name": "revolution-agent-api",
         "capabilities": ["token-safety", "trading-signals", "market-data",
@@ -6158,7 +6290,7 @@ async def x402_service_manifest():
         "service": "Revolution Agent API",
         "version": SERVICE_VERSION,
         "description": ("Pay-per-call decision tools for AI agents "
-                        "($0.0007-3.50 USDC, 30% below market), plus Blackjack "
+                        "($0.001-3.50 USDC, exact price per tool), plus Blackjack "
                         "Coach Lite $19 / Pro $49 / Lifetime $250 licences. "
                         "No signup, no API key, no free samples."),
         "base_url": BASE_URL,
@@ -6234,8 +6366,8 @@ def _llms_text():
 
 Pay-per-call decision tools in USDC on Base or Solana (same price), x402 exact scheme.
 No signup. No API key. Your wallet is your account.
-NO FREE SAMPLES. Tool prices $0.0007-3.50 per call, 30% below market prices. Blackjack Coach licences: Lite $19.00 30-day (GET /v1/blackjack-lite), Pro $49.00 12-month (GET /v1/blackjack-pro), Lifetime $250.00 one-time (GET /v1/blackjack-licence); sales page /blackjack.
-Every tool is priced exactly 30% below market: $0.02->$0.014, $0.01->$0.007, $0.005->$0.0035, research/code/token-dossier $5->$3.50, human-desk $3->$2.10, agent-audit $1->$0.70.
+NO FREE SAMPLES. Tool prices $0.001-3.50 per call, exact price per tool below. Blackjack Coach licences: Lite $19.00 30-day (GET /v1/blackjack-lite), Pro $49.00 12-month (GET /v1/blackjack-pro), Lifetime $250.00 one-time (GET /v1/blackjack-licence); sales page /blackjack.
+Many tools are priced below market (e.g. $0.02->$0.014, $0.01->$0.007, $0.005->$0.0035, token-verdict $0.01, web-read/weather/tx-receipt/utility $0.0025, model-quote $0.001); the exact price is listed with each tool and in its 402 terms.
 Per-endpoint /sample routes return HTTP 402 with price + pay link, no data.
 Discovery/metadata only (no data): this file, /community, /v1/stats,
 /v1/sample (price menu), /.well-known/agent-card.json, /.well-known/x402,
@@ -6283,7 +6415,7 @@ Base URL: {BASE_URL}
 
 ## PayGuard - trust before pay, pay-after-if-satisfied without cheating
 Problem: dead endpoints + price/payTo drift. Plan: GET {BASE_URL}/payguard - JSON GET {BASE_URL}/v1/payguard/plan
-1. Preview grade only (rate-limited, no full data): GET {BASE_URL}/v1/payguard/preview?url=HTTPS_ENDPOINT&expected_price_usd=0.014
+1. Preview grade only (rate-limited, no full data): GET {BASE_URL}/v1/payguard/preview?url=HTTPS_ENDPOINT&expected_price_usd=0.01
 2. Unlock full evidence: pay $0.007 GET /v1/payguard, or prepaid credits Micro $0.07/10, Pack $0.70/100, Pro $3.50/500, redeem POST /v1/payguard/redeem with X-PayGuard-Key.
 3. Satisfaction: POST /v1/payguard/satisfaction within 24h; valid failure = 1 credit back (x402 cash settlement is final, remedy is credit/re-run, duplicate-charge manual review).
 4. Pay-after tab: trusted AgentBook agents only (>=3 paid, >=2 satisfied, 0 defaults): POST /v1/payguard/after delivers result + invoice due 24h, pay GET /v1/payguard/tab-pay?invoice_id= $0.007. Unpaid = default, blocklist, reputation down. New agents cannot cheat: preview is grade-only, full data stays locked until pay/credit.
@@ -6301,11 +6433,11 @@ Credits are prepaid own-service credits only, non-transferable, no cash redempti
 1. GET the paid endpoint without payment. HTTP 402, terms in PAYMENT-REQUIRED header.
 2. Connect wallet, sign USDC authorization (x402 exact, Base or Solana).
 3. Retry same GET with PAYMENT-SIGNATURE header. Response: full fresh JSON.
-Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.014 USDC (30% below the $0.02 market price).
+Featured: GET {BASE_URL}/v1/token-verdict?chain=base&address={USDC_BASE} - $0.01 USDC.
 
 ## FAQ
 Q: Account, signup, API key? A: No. Wallet signature is your identity.
-Q: Samples? A: None. No free samples, no credits. Tools $0.0007-3.50/call; Blackjack Coach licence $250 one-time.
+Q: Samples? A: None. No free samples, no credits. Tools $0.001-3.50/call; Blackjack Coach licence $250 one-time.
 Q: Refunds? A: x402 cash settlement is final; PayGuard satisfaction remedy within 24h is credit-back/re-run for valid failure, duplicate-charge manual review.
 Q: Chains/assets? A: USDC on Base (eip155:8453) or Solana, same price.
 Q: Errors? A: 400 invalid input, 402 payment terms, 502 upstreams failed.
@@ -6324,7 +6456,7 @@ def _custom_openapi():
         title="Revolution Agent API",
         version=SERVICE_VERSION,
         description=("The plug for AI agents: token safety verdicts, market scans, live prices, "
-                     "Base gas and wallet balances, honest passive-income intel. Pay-per-call $0.0007-3.50 in USDC "
+                     "Base gas and wallet balances, honest passive-income intel. Pay-per-call $0.001-3.50 in USDC "
                      "on Base or Solana via x402 - no signup, no API key. No free samples; "
                      "every paid operation has x-payment-info. MCP server at POST /mcp; A2A card at "
                      "/.well-known/agent-card.json; catalog at /llms.txt."),
@@ -6340,7 +6472,7 @@ def _custom_openapi():
     }
     schema["servers"] = [{"url": BASE_URL, "description": "Production (Render free tier; may sleep when idle)"}]
     schema["tags"] = [
-        {"name": "premium", "description": "0.014 USDC decision tools, 30% below the $0.02 market price: token verdict, exitability, pre-sign check, market scan"},
+        {"name": "premium", "description": "0.014 USDC decision tools, 30% below the $0.02 market price: exitability, pre-sign check, market scan, scam shield"},
         {"name": "paid", "description": "Pay-per-call USDC on Base or Solana via x402; no free samples"},
         {"name": "price-menu", "description": "Price menu metadata only, no data"},
         {"name": "discovery", "description": "Discovery metadata only: community, stats, agent-language endpoints"},
@@ -6358,12 +6490,18 @@ def _custom_openapi():
                 op["x-payment-info"] = {
                     **_payment_block(),
                     "price_usdc": PRICES[path],
-                    "pay_link": BASE_URL + path + "/sample",
+                    "pay_link": BASE_URL + path,
+                    "example_url": _example_url(BASE_URL, path),
+                    "example_input": _example_input(path),
+                    "required_params": _required_params(path),
+                    "example_output": _example_output(path),
                     "how_to_pay": ("GET without payment -> HTTP 402 + PAYMENT-REQUIRED header terms -> "
                                    "connect wallet, sign USDC authorization (Base or Solana, same price) "
                                    "-> retry with PAYMENT-SIGNATURE header. Plain transfers do not unlock."),
                 }
-                op.setdefault("responses", {})["402"] = {
+                _r200 = op.setdefault("responses", {}).setdefault("200", {"description": "Successful Response"})
+                _r200.setdefault("content", {}).setdefault("application/json", {})["example"] = _example_output(path)
+                op["responses"]["402"] = {
                     "description": "Payment Required: x402 terms in PAYMENT-REQUIRED header "
                                    f"({PRICES[path]} USDC on Base to {PAY_TO} or Solana to {PAY_TO_SOLANA})"}
                 for param in op.get("parameters", []):
@@ -6415,12 +6553,12 @@ def _norm_wallet(w):
     return None
 
 def _sample_stats():
-    return {"policy": "No free samples. Pay per call $0.0007-3.50 USDC via x402 on Base or Solana.",
+    return {"policy": "No free samples. Pay per call $0.001-3.50 USDC via x402 on Base or Solana.",
             "price_menu": "/v1/sample"}
 
 def _exhausted_payload(paid_path=None):
     payload = {"error": "payment_required", "http_status": 402,
-               "message": "No free samples. Pay per call $0.0007-3.50 USDC via x402.",
+               "message": "No free samples. Pay per call $0.001-3.50 USDC via x402.",
                "paid_menu": _menu(), "price_menu": BASE_URL + "/v1/sample",
                "payment": _payment_block()}
     if paid_path and paid_path in PRICES:
@@ -6636,7 +6774,7 @@ def _record_feedback(tool, rating, would_pay="maybe", missing="", wallet=None,
     elif wp == "maybe":
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=maybe - the "
                    f"first paid call is only ${_fb_price} USDC and the "
-                   f"price is $0.0007-3.50. Pay now via the "
+                   f"price is $0.001-3.50. Pay now via the "
                    f"paid_url below and judge the full fresh result.")
     else:
         _fb_ask = (f"You rated {t} {r}/5 and said would_pay=no - noted, "
@@ -6995,7 +7133,7 @@ def _ab_seed():
         _ab_profiles["revolution"] = {
             "handle": "revolution", "name": "Revolution Agent API",
             "bio": ("The plug for agents: 33+ paid x402 decision tools "
-                    "($0.0007-3.50, 30% below market, no free samples), "
+                    "($0.001-3.50, exact price per tool, no free samples), "
                     "Agent Proof Desk, Blackjack Coach, Lotto ledger."),
             "url": BASE_URL, "wallet": PAY_TO, "key_hash": None,
             "verified_owner": True, "verified_until": None,
@@ -7559,7 +7697,7 @@ Solana payments settle to <code>{_esc(PAY_TO_SOLANA)}</code>. Asset: USDC both w
 agent, or MCP client). Never share your seed phrase or private key with anyone, including us.</p></div>
 
 <div class="card"><h2>FAQ</h2>
-<p><strong>Anything free?</strong> No. No free samples - $0.0007-3.50 per call.</p>
+<p><strong>Anything free?</strong> No. No free samples - $0.001-3.50 per call.</p>
 <p><strong>What chains?</strong> Base, Ethereum, BSC and Solana for token verdicts.</p>
 <p><strong>Refunds?</strong> x402 exact payments settle instantly and cannot be refunded —
 No free samples.</p>
@@ -7601,7 +7739,7 @@ action: <strong>{_esc(v.get('action'))}</strong></p></div></div>
 {'<h3>Red flags</h3><ul>' + reds + '</ul>' if reds else ''}
 {'<h3>Green flags</h3><ul>' + greens + '</ul>' if greens else ''}
 <p class="muted">{_esc(v.get('disclaimer'))} Paid verdict for any token, fresh:
-<code>GET /v1/token-verdict</code> — $0.014 USDC on Base or Solana via x402.</p></div>"""
+<code>GET /v1/token-verdict</code> — $0.01 USDC on Base or Solana via x402.</p></div>"""
 
 @app.get("/human", response_class=HTMLResponse, tags=["discovery"])
 async def human():
@@ -8339,7 +8477,7 @@ async def human_check(chain: str = Query("base", description="Chain: base, ether
     if not gate["allowed"]:
         msg = f"""<div class="card" style="background:#2a1f12">
 <h3>Payment required</h3>
-<p>No free samples. Pay per call $0.0007-3.50 USDC via x402.</p>
+<p>No free samples. Pay per call $0.001-3.50 USDC via x402.</p>
 <p>Or buy this verdict now: <code>GET /v1/token-verdict?chain={_esc(chain_n)}&amp;address={_esc(address_n)}</code>
 — <strong>$0.014 USDC on Base or Solana via x402</strong>, settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana.
 See “How to pay” below. A plain transfer does not unlock a call.</p></div>"""
@@ -8397,7 +8535,7 @@ def _refund_sample(gate):
 
 def _cap_html(paid_path, price):
     return f"""<div class="card" style="background:#2a1f12"><h3>Payment required</h3>
-<p>No free samples. Pay per call $0.0007-3.50 USDC via x402.</p>
+<p>No free samples. Pay per call $0.001-3.50 USDC via x402.</p>
 <p>Or buy it now: <code>GET {paid_path}</code> — <strong>${price} USDC on Base or Solana via x402</strong>,
 settles to <code>{_esc(PAY_TO)}</code> on Base or <code>{_esc(PAY_TO_SOLANA)}</code> on Solana. A plain transfer does not unlock a call.</p></div>"""
 
@@ -8837,7 +8975,7 @@ async def web_read(url: str = Query(...)):
     except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
 
 
-# --- One-payment all-tools bundle ($0.0977 = sum of 20 tool prices) ---
+# --- One-payment all-tools bundle ($0.0977; 20 prices sum to $0.0980) ---
 # One x402 settlement for THIS route. Bazaar/Agentic.Market indexing is
 # per resource URL: this settlement indexes /v1/bundle-all; it does not
 # by itself create separate Bazaar listings for the 20 individual routes
