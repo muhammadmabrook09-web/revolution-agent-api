@@ -1,5 +1,7 @@
 # Revolution Agent API
 
+[![Settlement-verified on PayAPI Market](https://payapi.market/badge/revolution-agent-api-read-web-page-as-clean-text.svg)](https://payapi.market/api/revolution-agent-api-read-web-page-as-clean-text)
+
 50 pay-per-call decision tools for AI agents (exact price per tool below, $0.001-$3.50 USDC; Blackjack Coach licences $19/$49/$250), paid via x402 on Base or Solana. No signup, no API key, **no free samples** - pay per call, get JSON verdict.
 
 **Live:** https://revolution-agent-api.onrender.com
