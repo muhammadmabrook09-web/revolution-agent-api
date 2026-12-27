@@ -9194,7 +9194,7 @@ async def robots_txt():
 async def sitemap_xml():
     paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals", "/human/trade-ticket",
              "/community", "/agentbook", "/partners", "/darkweb-exposure", "/portfolio", "/automations", "/llms.txt", "/v1/sample", "/blackjack",
-             "/tools", "/tools/compound-interest-calculator", "/about", "/privacy", "/terms", "/contact",
+             "/tools", "/tools/compound-interest-calculator", "/about", "/privacy", "/terms", "/contact", "/store", "/store/pet-hair-remover-glove", "/store/gap-cleaning-brush", "/store/heated-lunch-box", "/store/home-reset-kit",
              "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
     urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
     return Response(
@@ -9569,3 +9569,101 @@ async def ads_txt():
         return PlainTextResponse(
             "google.com, " + pub + ", DIRECT, f08c47fec0942fa0\n")
     return PlainTextResponse("No authorized ad sellers yet.\n", status_code=404)
+
+# --- Draft storefront (dropshipping, pre-launch) ---
+# Built 2026-12-26 at $0. NO checkout/payment is taken here: supplier,
+# sample quality check, and payment/bank setup are launch blockers.
+# Pages are honest about coming-soon status and delivery-time ranges.
+_STORE_PRODUCTS = {
+    "pet-hair-remover-glove": {
+        "name": "Pet Hair Remover Glove (2-Pack)",
+        "price": "C$39.99", "single": "C$24.99 single",
+        "tagline": "One swipe pulls pet hair off couches, carpets and car seats — no refills, no batteries.",
+        "points": ["Reusable electrostatic fabric glove, double-sided",
+                   "Works on fabric couches, carpets, bedding and car seats",
+                   "Peel the collected hair off in one pile, rinse and reuse",
+                   "Honest note: best on fabric; smooth leather needs a wipe instead"],
+        "faq": [("Does it work on all fabrics?", "Best on woven fabric, carpet and upholstery. Very smooth leather or vinyl collects little hair to begin with and is better wiped."),
+                ("How do I clean it?", "Peel the hair pile off by hand, rinse with water, air dry. No sticky refills to buy.")]},
+    "gap-cleaning-brush": {
+        "name": "360° Gap Cleaning Brush",
+        "price": "C$24.99", "single": "Bundle and save below",
+        "tagline": "Reaches the dirt lines your mop never touches: window tracks, shower corners, behind the toilet.",
+        "points": ["Rotating V-bristle head for narrow gaps and tracks",
+                   "Extendable handle — clean standing up, no kneeling",
+                   "Squeegee flip for the final wipe",
+                   "Honest note: spray soap first on baked-on grime, then scrub"],
+        "faq": [("Will it scratch?", "Use light pressure on delicate finishes and test a hidden spot first."),
+                ("What does it clean best?", "Window and sliding-door tracks, grout edges, shower corners, sink rims.")]},
+    "heated-lunch-box": {
+        "name": "Electric Heated Lunch Box",
+        "price": "C$44.99", "single": "120V Canada version",
+        "tagline": "Hot lunch at work, in the truck, or on site — plug in and eat warm, no microwave line.",
+        "points": ["Electric heating base, 120V for Canada/US outlets",
+                   "Sealed inner container for rice, pasta, stew and leftovers",
+                   "Built for office workers, drivers and tradespeople",
+                   "Honest note: heating takes time — plug in ahead of your break, it is a warmer, not a microwave"],
+        "faq": [("How long to heat?", "Plan ahead of your break; exact times depend on food and starting temperature and will be confirmed in our sample test before launch."),
+                ("Is it safe to leave plugged in?", "Follow the included instructions; do not leave heating unattended for long periods.")]},
+    "home-reset-kit": {
+        "name": "Home Reset Kit (Glove 2-Pack + Gap Brush)",
+        "price": "C$54.99", "single": "Bundle — save vs buying separately",
+        "tagline": "The two viral cleaning demos in one box: pet hair off the couch, dirt out of every gap.",
+        "points": ["Pet Hair Remover Glove 2-pack included",
+                   "360° Gap Cleaning Brush included",
+                   "One shipment, one delivery window",
+                   "Honest notes from both product pages apply"],
+        "faq": [("Can I return one item?", "Return terms will be published here before checkout opens; nothing is sold until then.")]},
+}
+
+def _store_body(title, inner):
+    return ("<header><div class=\"brand\">Revolution Store — Coming Soon</div>"
+            "<h1>" + title + "</h1>"
+            "<p>We are testing samples before selling anything. No checkout yet — "
+            "join the waitlist and we will email you at launch.</p></header>"
+            "<div class=\"wrap\">" + inner +
+            "<section class=\"card\"><h2>Launch waitlist</h2>"
+            "<p>Email us and we will notify you when ordering opens. "
+            "No spam, no payment taken now.</p>"
+            "<p><a href=\"mailto:muhammad.mabrook09@gmail.com?subject=Store%20waitlist\">"
+            "Join the waitlist by email</a></p></section>"
+            "<section class=\"card\"><h2>Shipping, returns, privacy</h2>"
+            "<p><strong>Shipping:</strong> when ordering opens, delivery to Canada is "
+            "expected to take about 7–15 business days depending on product and supplier "
+            "warehouse; exact times will be shown at checkout before you pay.</p>"
+            "<p><strong>Returns:</strong> full return terms will be published here before "
+            "checkout opens. Defective-on-arrival items will be replaced or refunded.</p>"
+            "<p><strong>Privacy:</strong> waitlist emails are used only for the launch "
+            "notice. See our <a href=\"/privacy\">privacy policy</a> and "
+            "<a href=\"/terms\">terms</a>.</p></section></div>")
+
+@app.get("/store", response_class=HTMLResponse, tags=["discovery"])
+async def store_home():
+    cards = "".join(
+        "<section class=\"card\"><h2><a href=\"/store/" + slug + "\">" + p["name"] +
+        "</a></h2><p>" + p["tagline"] + "</p><p><strong>" + p["price"] +
+        "</strong> · " + p["single"] + " · Coming soon</p></section>"
+        for slug, p in _STORE_PRODUCTS.items())
+    return HTMLResponse(_free_page(
+        "Revolution Store — Home Reset Products (Coming Soon)",
+        "Pet hair remover glove, gap cleaning brush, heated lunch box and home reset kit. Coming soon to Canada, waitlist open.",
+        "/store", _store_body("Home Reset Store", cards)))
+
+@app.get("/store/{slug}", response_class=HTMLResponse, tags=["discovery"])
+async def store_product(slug: str):
+    p = _STORE_PRODUCTS.get(slug)
+    if not p:
+        return HTMLResponse(_free_page("Not found | Revolution Store",
+            "Product not found.", "/store",
+            _store_body("Not found", "<section class=\"card\"><p>That product "
+                        "does not exist. See <a href=\"/store\">all products</a>.</p></section>")),
+            status_code=404)
+    points = "".join("<li>" + x + "</li>" for x in p["points"])
+    faq = "".join("<h3>" + q + "</h3><p>" + a + "</p>" for q, a in p["faq"])
+    inner = ("<section class=\"card\"><p>" + p["tagline"] + "</p>"
+             "<p><strong>" + p["price"] + "</strong> · " + p["single"] +
+             " · Coming soon — no checkout yet</p><ul>" + points + "</ul></section>"
+             "<section class=\"card\"><h2>FAQ</h2>" + faq + "</section>")
+    return HTMLResponse(_free_page(
+        p["name"] + " | Revolution Store (Coming Soon)",
+        p["tagline"], "/store/" + slug, _store_body(p["name"], inner)))
