@@ -9194,6 +9194,7 @@ async def robots_txt():
 async def sitemap_xml():
     paths = ["/", "/human", "/human/scam-shield", "/human/tax-loss", "/human/gift", "/human/signals", "/human/trade-ticket",
              "/community", "/agentbook", "/partners", "/darkweb-exposure", "/portfolio", "/automations", "/llms.txt", "/v1/sample", "/blackjack",
+             "/tools", "/tools/compound-interest-calculator", "/about", "/privacy", "/terms", "/contact",
              "/.well-known/agent-card.json"] + SAMPLE_PATHS[1:]
     urls = "".join(f"<url><loc>{BASE_URL}{p}</loc></url>" for p in paths)
     return Response(
@@ -9246,3 +9247,325 @@ LOTTO_HTML = '<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><met
 def lotto_page():
     from fastapi.responses import HTMLResponse
     return HTMLResponse(LOTTO_HTML)
+
+
+# --- Free ad-supported tools (owner direction 2026-12-26) ---
+# Free human tool pages, monetized later by display ads once an AdSense
+# account is approved. No fake ads: slots stay empty until the owner sets
+# ADSENSE_PUBLISHER_ID (ca-pub-...) in the Render environment after signup.
+# Optional GA_MEASUREMENT_ID (G-...) enables analytics. Paid x402 routes,
+# Whop links and free friends links are untouched by this section.
+ADSENSE_PUBLISHER_ID = os.environ.get("ADSENSE_PUBLISHER_ID", "").strip()
+GA_MEASUREMENT_ID = os.environ.get("GA_MEASUREMENT_ID", "").strip()
+
+def _ad_head():
+    out = ""
+    if re.fullmatch(r"ca-pub-\d{10,20}", ADSENSE_PUBLISHER_ID):
+        out += ('<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client='
+                + ADSENSE_PUBLISHER_ID + '" crossorigin="anonymous"></script>')
+    if re.fullmatch(r"G-[A-Z0-9]{6,20}", GA_MEASUREMENT_ID):
+        out += ('<script async src="https://www.googletagmanager.com/gtag/js?id=' + GA_MEASUREMENT_ID + '"></script>'
+                '<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}'
+                'gtag("js",new Date());gtag("config","' + GA_MEASUREMENT_ID + '");</script>')
+    return out
+
+def _ad_slot(name):
+    # Reserved, clearly marked slot. Empty (zero height) until ads are live;
+    # never filled with fake ads, house promos styled as ads, or click bait.
+    return ('<!-- ad-slot:' + name + ' -->'
+            '<div class="ad-slot" data-ad-slot="' + name + '" aria-hidden="true"></div>')
+
+_FREE_TOOL_CSS = """
+:root{--bg:#0b1220;--card:#fff;--ink:#0f172a;--muted:#475569;--accent:#0e7490;--soft:#ecfeff;--line:#e2e8f0}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#f8fafc;line-height:1.6}
+header{background:var(--bg);color:#fff;padding:40px 20px 32px;text-align:center}
+header .brand{letter-spacing:.12em;text-transform:uppercase;font-size:13px;color:#67e8f9;font-weight:700}
+h1{font-size:clamp(26px,5vw,40px);line-height:1.15;margin:12px auto;max-width:820px}
+header p{max-width:720px;margin:0 auto;color:#cbd5e1;font-size:17px}
+.wrap{max-width:900px;margin:0 auto;padding:24px 16px 56px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;margin:16px 0;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+input,select{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;background:#fff}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.presets button{border:1px solid var(--accent);color:var(--accent);background:var(--soft);border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;text-align:center}
+.results .num{font-size:clamp(20px,4vw,30px);font-weight:800;color:var(--accent)}
+.results .lab{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+canvas{width:100%;height:220px;display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+.ad-slot{margin:8px auto;text-align:center}
+footer{max-width:900px;margin:0 auto;padding:0 16px 40px;color:var(--muted);font-size:14px;text-align:center}
+footer a{color:var(--accent)}
+.note{background:var(--soft);border-radius:12px;padding:14px 16px;font-size:15px}
+"""
+
+def _free_page(title, description, canonical_path, body_html, extra_head=""):
+    return ("<!DOCTYPE html><html lang=\"en-CA\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<title>" + title + "</title>"
+            "<meta name=\"description\" content=\"" + description + "\">"
+            "<link rel=\"canonical\" href=\"" + BASE_URL + canonical_path + "\">"
+            "<meta property=\"og:title\" content=\"" + title + "\">"
+            "<meta property=\"og:description\" content=\"" + description + "\">"
+            "<meta property=\"og:type\" content=\"website\">"
+            + _ad_head() + extra_head
+            + "<style>" + _FREE_TOOL_CSS + "</style></head><body>"
+            + body_html
+            + "<footer><p>Free tools by Revolution. "
+              "<a href=\"/tools\">All free tools</a> · <a href=\"/about\">About</a> · "
+              "<a href=\"/privacy\">Privacy</a> · <a href=\"/terms\">Terms</a> · "
+              "<a href=\"/contact\">Contact</a></p></footer>"
+              "</body></html>")
+
+_COMPOUND_BODY = """
+<header><div class="brand">Revolution Free Tools</div>
+<h1>Compound Interest Calculator</h1>
+<p>See how a starting amount plus monthly contributions can grow over time.
+Free, no signup, works on your phone. Educational estimate only — not financial advice.</p></header>
+<div class="wrap">
+__AD_TOP__
+<section class="card" aria-label="Calculator">
+<div class="grid">
+<div><label for="principal">Starting amount ($)</label><input id="principal" type="number" min="0" step="any" value="100"></div>
+<div><label for="monthly">Monthly contribution ($)</label><input id="monthly" type="number" min="0" step="any" value="50"></div>
+<div><label for="rate">Expected annual return (%)</label><input id="rate" type="number" min="-50" max="100" step="any" value="7"></div>
+<div><label for="years">Years</label><input id="years" type="number" min="1" max="60" step="1" value="20"></div>
+<div><label for="freq">Compounding</label><select id="freq">
+<option value="1">Yearly</option><option value="4">Quarterly</option>
+<option value="12" selected>Monthly</option><option value="365">Daily</option></select></div>
+</div>
+<div class="presets" aria-label="Examples">
+<button type="button" data-preset="20,0,7,10">What if $20 grows for 10 years?</button>
+<button type="button" data-preset="0,100,7,30">$100/month for 30 years</button>
+<button type="button" data-preset="1000,200,5,20">$1,000 + $200/month, 5%</button>
+<button type="button" data-preset="100,50,0,20">No growth (0%) comparison</button>
+</div>
+</section>
+<section class="card" aria-label="Results">
+<div class="results">
+<div><div class="num" id="final">—</div><div class="lab">Estimated final value</div></div>
+<div><div class="num" id="contributed">—</div><div class="lab">You put in</div></div>
+<div><div class="num" id="growth">—</div><div class="lab">Growth from compounding</div></div>
+</div>
+<canvas id="chart" width="860" height="220" aria-label="Year by year balance chart"></canvas>
+<details><summary>Year-by-year table</summary>
+<table><thead><tr><th>Year</th><th>Contributions so far</th><th>Estimated balance</th></tr></thead>
+<tbody id="rows"></tbody></table></details>
+</section>
+__AD_MID__
+<section class="card">
+<h2>How compound interest works</h2>
+<p>Compound interest means growth is calculated not only on your original money,
+but also on growth already added. With a starting amount <em>P</em>, an annual rate
+<em>r</em>, compounding <em>n</em> times a year for <em>t</em> years, the balance is
+<strong>P × (1 + r/n)<sup>n×t</sup></strong>. This calculator also adds your monthly
+contribution at the end of each month and converts the compounding frequency to an
+equivalent monthly rate, so yearly, quarterly, monthly and daily compounding can be
+compared fairly.</p>
+<p>Two levers matter more than most people expect. The first is <strong>time</strong>:
+because each year's growth itself grows, the last years of a long plan usually add far
+more than the first years. The second is <strong>consistency</strong>: a modest monthly
+contribution kept up for decades often beats a larger one-off amount added late. Try the
+example buttons above and watch which input changes the final value most.</p>
+<h2>A worked example</h2>
+<p>Start with $100, add $50 a month, assume a 7% annual return compounded monthly for
+20 years. You contribute $100 + ($50 × 240) = $12,100. The estimated final value is
+about $26,500, meaning roughly $14,400 of the total comes from compounding rather than
+from your own contributions. Change the return to 0% and the final value falls back to
+exactly what you put in — that gap is the whole effect this page is showing.</p>
+<div class="note"><strong>Canada note:</strong> accounts such as a TFSA or RRSP change
+how growth is taxed, not the compounding math itself. Contribution room, eligibility and
+tax rules are personal — check official Government of Canada guidance or a qualified
+adviser before acting. This page does not know your tax situation.</div>
+<h2>What this calculator does not include</h2>
+<p>Real investing is not a smooth line. Returns vary year to year and can be negative;
+inflation reduces purchasing power; fees, spreads and taxes reduce net growth; and a
+higher assumed return is not a promise. Use the rate box to test cautious cases (for
+example 3–5%) as well as optimistic ones, and treat the result as a planning estimate,
+never a guarantee. Money you may need soon generally does not belong in volatile
+investments.</p>
+<h2>Frequently asked questions</h2>
+<h3>Is this calculator free?</h3>
+<p>Yes. No account, no download and no payment. The page may show advertising in future
+to cover hosting; the calculation itself runs in your browser and your numbers are not
+sent to a server.</p>
+<h3>Does compounding frequency matter much?</h3>
+<p>At the same stated annual rate, daily compounding ends slightly ahead of yearly
+compounding, but the difference is small compared with the effect of the rate, the
+contribution and the number of years. The selector lets you see the gap directly.</p>
+<h3>What return should I enter?</h3>
+<p>Nobody knows future returns. A sensible approach is to run several scenarios —
+cautious, middle and optimistic — and check whether your plan still works in the
+cautious case. Past performance of any investment does not guarantee future results.</p>
+<h3>Can I use this for debt?</h3>
+<p>The same math runs in reverse for unpaid balances: interest charged on a growing
+balance is why minimum payments stretch debt out. Enter the balance as the starting
+amount, zero contribution and the debt's annual rate to see how fast it grows if nothing
+is paid.</p>
+</section>
+__AD_BOTTOM__
+</div>
+<script>
+(function(){
+var ids=['principal','monthly','rate','years','freq'];
+function fmt(x){return '$'+x.toLocaleString('en-CA',{maximumFractionDigits:0});}
+function calc(){
+ var P=Math.max(0,parseFloat(document.getElementById('principal').value)||0);
+ var M=Math.max(0,parseFloat(document.getElementById('monthly').value)||0);
+ var r=(parseFloat(document.getElementById('rate').value)||0)/100;
+ var years=Math.min(60,Math.max(1,Math.round(parseFloat(document.getElementById('years').value)||1)));
+ var n=parseFloat(document.getElementById('freq').value)||12;
+ var monthlyRate=Math.pow(1+r/n,n/12)-1;
+ var bal=P, rows='', yearly=[P];
+ for(var y=1;y<=years;y++){
+   for(var m=0;m<12;m++){bal=bal*(1+monthlyRate)+M;}
+   yearly.push(bal);
+   rows+='<tr><td>'+y+'</td><td>'+fmt(P+M*12*y)+'</td><td>'+fmt(bal)+'</td></tr>';
+ }
+ var contributed=P+M*12*years;
+ document.getElementById('final').textContent=fmt(bal);
+ document.getElementById('contributed').textContent=fmt(contributed);
+ document.getElementById('growth').textContent=fmt(bal-contributed);
+ document.getElementById('rows').innerHTML=rows;
+ var c=document.getElementById('chart'),ctx=c.getContext('2d');
+ var W=c.width,H=c.height,max=Math.max.apply(null,yearly.concat([1]));
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#0e7490';
+ var bw=W/yearly.length;
+ yearly.forEach(function(v,i){var h=(v/max)*(H-24);ctx.fillRect(i*bw+1,H-h,Math.max(1,bw-2),h);});
+ ctx.fillStyle='#475569';ctx.font='13px system-ui';
+ ctx.fillText('Balance by year (max '+fmt(max)+')',6,16);
+}
+ids.forEach(function(id){document.getElementById(id).addEventListener('input',calc);});
+document.querySelectorAll('[data-preset]').forEach(function(b){
+ b.addEventListener('click',function(){
+  var v=b.getAttribute('data-preset').split(',');
+  document.getElementById('principal').value=v[0];
+  document.getElementById('monthly').value=v[1];
+  document.getElementById('rate').value=v[2];
+  document.getElementById('years').value=v[3];
+  calc();
+ });
+});
+calc();
+})();
+</script>
+"""
+
+_COMPOUND_SCHEMA = ('<script type="application/ld+json">'
+    '{"@context":"https://schema.org","@type":"WebApplication",'
+    '"name":"Compound Interest Calculator","applicationCategory":"FinanceApplication",'
+    '"operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"CAD"},'
+    '"description":"Free compound interest calculator with monthly contributions, '
+    'compounding frequency, chart and year-by-year table."}</script>')
+
+@app.get("/tools/compound-interest-calculator", response_class=HTMLResponse, tags=["discovery"])
+async def compound_interest_calculator():
+    body = (_COMPOUND_BODY.replace("__AD_TOP__", _ad_slot("top"))
+            .replace("__AD_MID__", _ad_slot("in-content"))
+            .replace("__AD_BOTTOM__", _ad_slot("bottom")))
+    return HTMLResponse(_free_page(
+        "Compound Interest Calculator — Free, Monthly Contributions | Revolution",
+        "Free compound interest calculator: starting amount, monthly contributions, "
+        "annual return, compounding frequency, chart and year-by-year table. No signup.",
+        "/tools/compound-interest-calculator", body, _COMPOUND_SCHEMA))
+
+@app.get("/tools", response_class=HTMLResponse, tags=["discovery"])
+async def free_tools_hub():
+    body = ("<header><div class=\"brand\">Revolution Free Tools</div>"
+            "<h1>Free Tools</h1><p>Useful calculators, free to use, no signup. "
+            "Pages may show advertising in future to cover hosting.</p></header>"
+            "<div class=\"wrap\">" + _ad_slot("top")
+            + "<section class=\"card\"><h2><a href=\"/tools/compound-interest-calculator\">"
+              "Compound Interest Calculator</a></h2><p>Estimate how a starting amount plus "
+              "monthly contributions grows over time, with a chart and year-by-year table. "
+              "Includes a plain-English explanation, a worked example and Canada TFSA/RRSP "
+              "notes.</p></section>"
+              "<section class=\"card\"><h2>More tools are added based on demand</h2>"
+              "<p>Each tool here is built to answer one question completely, run in your "
+              "browser, and stay free. Suggestions are welcome via the contact page.</p>"
+              "</section></div>")
+    return HTMLResponse(_free_page(
+        "Free Tools — Calculators, No Signup | Revolution",
+        "Free online calculators by Revolution. No signup, no download.",
+        "/tools", body))
+
+@app.get("/about", response_class=HTMLResponse, tags=["discovery"])
+async def about_page():
+    body = ("<header><div class=\"brand\">Revolution</div><h1>About</h1></header>"
+            "<div class=\"wrap\"><section class=\"card\">"
+            "<p>Revolution builds small, useful software tools. The free tools on this "
+            "site are educational calculators that run in your browser; they are not "
+            "financial, tax or legal advice. Paid API tools for software agents are "
+            "listed separately on the home page.</p>"
+            "<p>Free pages may show advertising to cover hosting costs. Advertising "
+            "never changes a calculation result, and no tool here requires an account "
+            "or a download.</p></section></div>")
+    return HTMLResponse(_free_page("About | Revolution",
+        "About Revolution free tools.", "/about", body))
+
+@app.get("/privacy", response_class=HTMLResponse, tags=["discovery"])
+async def privacy_page():
+    body = ("<header><div class=\"brand\">Revolution</div><h1>Privacy Policy</h1></header>"
+            "<div class=\"wrap\"><section class=\"card\">"
+            "<p><strong>Calculator inputs:</strong> free-tool calculations run in your "
+            "browser. The numbers you type are not sent to our server or stored by us.</p>"
+            "<p><strong>Server logs:</strong> our hosting provider may record standard "
+            "technical logs (such as IP address, browser type and pages requested) for "
+            "security and reliability.</p>"
+            "<p><strong>Advertising and cookies:</strong> if advertising is enabled on "
+            "free pages, third-party vendors including Google may use cookies to serve "
+            "ads based on your prior visits to this or other websites. Google's use of "
+            "advertising cookies enables it and its partners to serve ads based on your "
+            "visit to this site and/or other sites. You may opt out of personalised "
+            "advertising by visiting Google Ads Settings, and you can control cookies in "
+            "your browser settings.</p>"
+            "<p><strong>Analytics:</strong> if analytics is enabled, it is used in "
+            "aggregate to understand which tools are used. We do not sell personal "
+            "information.</p>"
+            "<p><strong>Contact:</strong> questions about this policy can be sent via "
+            "the <a href=\"/contact\">contact page</a>.</p>"
+            "</section></div>")
+    return HTMLResponse(_free_page("Privacy Policy | Revolution",
+        "Privacy policy for Revolution free tools, including advertising cookies.",
+        "/privacy", body))
+
+@app.get("/terms", response_class=HTMLResponse, tags=["discovery"])
+async def terms_page():
+    body = ("<header><div class=\"brand\">Revolution</div><h1>Terms of Use</h1></header>"
+            "<div class=\"wrap\"><section class=\"card\">"
+            "<p>Free tools on this site are provided for general educational purposes "
+            "only and are not financial, investment, tax or legal advice. Estimates "
+            "depend entirely on the assumptions you enter; actual outcomes will differ. "
+            "Past performance does not guarantee future results.</p>"
+            "<p>The tools are provided \"as is\" without warranties of any kind. To the "
+            "extent permitted by law, Revolution is not liable for decisions made using "
+            "these estimates. Verify important figures independently and consider "
+            "qualified professional advice for your situation.</p>"
+            "</section></div>")
+    return HTMLResponse(_free_page("Terms of Use | Revolution",
+        "Terms of use for Revolution free tools.", "/terms", body))
+
+@app.get("/contact", response_class=HTMLResponse, tags=["discovery"])
+async def contact_page():
+    body = ("<header><div class=\"brand\">Revolution</div><h1>Contact</h1></header>"
+            "<div class=\"wrap\"><section class=\"card\">"
+            "<p>Email: <a href=\"mailto:muhammad.mabrook09@gmail.com\">"
+            "muhammad.mabrook09@gmail.com</a></p>"
+            "<p>Tool suggestions, bug reports and corrections are welcome. Please do "
+            "not send passwords, account numbers or other sensitive information.</p>"
+            "</section></div>")
+    return HTMLResponse(_free_page("Contact | Revolution",
+        "Contact Revolution about the free tools.", "/contact", body))
+
+@app.get("/ads.txt", response_class=PlainTextResponse, tags=["discovery"])
+async def ads_txt():
+    # Only serve a real authorized-seller line once the owner has an AdSense
+    # publisher ID. A placeholder/fake ID would misdeclare ad inventory.
+    if re.fullmatch(r"ca-pub-(\d{10,20})", ADSENSE_PUBLISHER_ID):
+        pub = ADSENSE_PUBLISHER_ID.replace("ca-", "")
+        return PlainTextResponse(
+            "google.com, " + pub + ", DIRECT, f08c47fec0942fa0\n")
+    return PlainTextResponse("No authorized ad sellers yet.\n", status_code=404)
