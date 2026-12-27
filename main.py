@@ -307,6 +307,10 @@ _BAZAAR_META = {
     "/v1/agentbook/verified": ({"handle": "revolution"}, ["handle"], {"verified": True, "verified_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "social-profile", "verified", "badge", "agents"]),
     "/v1/agentbook/api-pro": ({"handle": "revolution"}, ["handle"], {"api_tier": "pro", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "pro", "agents"]),
     "/v1/agentbook/api-team": ({"handle": "revolution"}, ["handle"], {"api_tier": "team", "api_tier_until": "2027-01-12T00:00:00+00:00"}, ["agentbook", "api", "team", "agents"]),
+    "/v1/block-number": ({"chain": "base"}, [], {"chain": "base", "block_number": 30000000, "block_time_unix": 1798329600}, ["base", "block-number", "chain-read"]),
+    "/v1/erc20-balance": ({"chain": "base", "token": USDC_BASE, "wallet": USDC_BASE}, ["token", "wallet"], {"balance": 12.5, "decimals": 6, "symbol": "USDC"}, ["erc20", "balance", "chain-read", "wallet"]),
+    "/v1/fear-greed": ({"days": 7}, [], {"value": 16, "classification": "Extreme Fear", "trend_7d": "rising", "history": [{"value": 16, "classification": "Extreme Fear"}]}, ["crypto", "sentiment", "fear-greed", "market-mood"]),
+    "/v1/fx-rate": ({"from": "USD", "to": "CAD", "amount": 100}, [], {"from": "USD", "to": "CAD", "rate": 1.36, "converted": 136.0}, ["fx", "currency", "exchange-rate", "convert"]),
     "/v1/bundle-all": ({"city": "Toronto", "symbol": "BTC"}, [], {"bundle_price_usdc": "0.0977", "tools_included": 20, "tools_succeeded": 20, "included": [{"path": "/v1/model-quote", "price_usdc": "0.001"}], "results": {"/v1/model-quote": {"cheapest": {"estimated_cost_usd": 0.001}}}}, ["bundle", "all-tools", "agent-api", "one-payment"]),
 }
 
@@ -361,6 +365,10 @@ TASK_TITLES = {
     "/v1/blackjack-licence": "Blackjack basic strategy coach",
     "/v1/pre-sign-check": "Check transaction before sign",
     "/v1/weather": "Weather forecast for a city",
+    "/v1/fear-greed": "Crypto fear and greed index",
+    "/v1/block-number": "Base block number chain read",
+    "/v1/erc20-balance": "ERC20 token balance of wallet",
+    "/v1/fx-rate": "Currency exchange rate convert",
     "/v1/tx-receipt": "Base transaction receipt check",
     "/v1/web-read": "Read web page as clean text",
     "/v1/agentbook/promote": "Promote agent social post",
@@ -474,6 +482,10 @@ routes = {
     "GET /v1/payguard/credit-pack": route("$0.70", path="/v1/payguard/credit-pack", market_claim=False, description="PayGuard Credit Pack ($0.70 USDC): 100 prepaid PayGuard credits (1 credit = 1 trust check). Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/credit-pro": route("$3.50", path="/v1/payguard/credit-pro", market_claim=False, description="PayGuard Credit Pro ($3.50 USDC): 500 prepaid PayGuard credits (1 credit = 1 trust check) for agent fleets/routers. Preview grade first, redeem to unlock, satisfaction credit-back within 24h. Own-service credits only, non-transferable, no cash redemption. Param agent_id."),
     "GET /v1/payguard/tab-pay": route("$0.007", path="/v1/payguard/tab-pay", market_claim=False, description="PayGuard Tab Pay ($0.007 USDC): pay one open pay-after-if-satisfied invoice (trusted AgentBook agents only, result delivered first, due 24h). Param invoice_id; invalid/paid invoices rejected before payment. Unpaid tab = blocklist + reputation default."),
+    "GET /v1/block-number": route("$0.001", path="/v1/block-number", market_claim=False, description="Current block number + latest block time for Base or Ethereum ($0.001, matching the cheapest chain-read sellers): one call, public RPC. Param chain=base|ethereum. No free samples."),
+    "GET /v1/erc20-balance": route("$0.0025", path="/v1/erc20-balance", market_claim=False, description="ERC-20 token balance of any wallet ($0.0025, below the $0.003 top chain-read price): raw + human balance, decimals, symbol. Params chain=base|ethereum, token, wallet. Public RPC. No free samples."),
+    "GET /v1/fear-greed": route("$0.0025", path="/v1/fear-greed", market_claim=False, description="Crypto Fear & Greed sentiment index ($0.0025): current value 0-100, classification, 7/30-day history, trend and regime read for position sizing context. Public alternative.me data. Not financial advice. No free samples."),
+    "GET /v1/fx-rate": route("$0.0025", path="/v1/fx-rate", market_claim=False, description="Fiat currency exchange rate + conversion ($0.0025): live ECB reference rate via Frankfurter, convert any amount between 30+ currencies (USD, CAD, EUR, GBP, PKR...). Params from, to, amount. No free samples."),
     "GET /v1/bundle-all": route("$0.0977", path="/v1/bundle-all", market_claim=False, description="ALL-TOOLS BUNDLE ($0.0977 USDC, ONE payment): results from 20 agent tools in one call - model-quote, weather, tx-receipt, web-read, utility, crypto-price, base-gas, x402-preflight, text-verdict, mining-estimate, wallet-balance, PayGuard, bundle, hyperliquid-scan, polymarket-edge, package-verdict, sanctions-check, bandwidth-stack, faucet-rotation, token-verdict. $0.0003 below the $0.0980 sum of the 20 individual prices, one x402 settlement. Params city, symbol optional. No free samples."),
 
 }
@@ -529,6 +541,10 @@ PRICES = {
     "/v1/agentbook/api-pro": "3.50",
     "/v1/agentbook/api-team": "19.00",
     "/v1/bundle-all": "0.0977",
+    "/v1/fear-greed": "0.0025",
+    "/v1/block-number": "0.001",
+    "/v1/erc20-balance": "0.0025",
+    "/v1/fx-rate": "0.0025",
 }
 
 # --- Analytics layer (in-memory; resets on restart) ---
@@ -5828,6 +5844,50 @@ TOOL_CATALOG = [
         "tags": ["base", "transaction", "receipt", "chain-read"],
     },
     {
+        "name": "block_number", "path": "/v1/block-number",
+        "title": "Base Block Number Chain Read",
+        "when": "you need the current block height before timing a transaction - $0.001",
+        "what": "latest block number + block timestamp for Base/Ethereum (public RPC)",
+        "input": _schema({"chain": _str("base or ethereum", default="base")}),
+        "example": {"chain": "base"},
+        "example_text": "Current Base block number?",
+        "sample_handler": "block_number_sample",
+        "tags": ["base", "block-number", "chain-read"],
+    },
+    {
+        "name": "erc20_balance", "path": "/v1/erc20-balance",
+        "title": "ERC20 Token Balance of Wallet",
+        "when": "checking whether a wallet holds enough of a token before acting - $0.0025",
+        "what": "raw + human ERC-20 balance, decimals, symbol for Base/Ethereum (public RPC)",
+        "input": _schema({"chain": _str("base or ethereum", default="base"), "token": _str("Token contract address"), "wallet": _str("Wallet address")}, ["token", "wallet"]),
+        "example": {"chain": "base", "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "wallet": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
+        "example_text": "USDC balance of this wallet on Base?",
+        "sample_handler": "erc20_balance_sample",
+        "tags": ["erc20", "balance", "chain-read", "wallet"],
+    },
+    {
+        "name": "fear_greed", "path": "/v1/fear-greed",
+        "title": "Crypto Fear and Greed Index",
+        "when": "before sizing a crypto trade or writing a market brief, when you need current sentiment regime - $0.0025",
+        "what": "current Fear & Greed value/classification, history up to 30d, trend, extreme-regime flag (alternative.me public data)",
+        "input": _schema({"days": _num("History days 1-30", default=7)}),
+        "example": {"days": 7},
+        "example_text": "What is crypto sentiment right now?",
+        "sample_handler": "fear_greed_sample",
+        "tags": ["crypto", "sentiment", "fear-greed", "market"],
+    },
+    {
+        "name": "fx_rate", "path": "/v1/fx-rate",
+        "title": "Currency Exchange Rate Convert",
+        "when": "you need a fiat exchange rate or amount conversion (USD/CAD/EUR/PKR...) - $0.0025",
+        "what": "ECB reference rate via Frankfurter + converted amount + rate date",
+        "input": _schema({"from": _str("From currency code", default="USD"), "to": _str("To currency code", default="CAD"), "amount": _num("Amount to convert", default=1)}),
+        "example": {"from": "USD", "to": "CAD", "amount": 100},
+        "example_text": "Convert 100 USD to CAD",
+        "sample_handler": "fx_rate_sample",
+        "tags": ["fx", "currency", "exchange-rate", "convert"],
+    },
+    {
         "name": "bundle_all", "path": "/v1/bundle-all",
         "title": "20 Agent Tools in One Call (Bundle)",
         "when": "you want results from 20 tools in one payment instead of 20 separate calls - $0.0977, $0.0003 below the $0.0980 sum of the individual prices",
@@ -8987,6 +9047,70 @@ async def web_read(url: str = Query(...)):
     except ValueError as e: return JSONResponse(status_code=400,content={"error":str(e)})
     except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
 
+
+@app.get("/v1/block-number/sample")
+async def block_number_sample():
+    return _sample_wrap("/v1/block-number", None, "Paid: live block height.")
+@app.get("/v1/erc20-balance/sample")
+async def erc20_balance_sample():
+    return _sample_wrap("/v1/erc20-balance", None, "Paid: live token balance.")
+_CHAIN_RPCS={"base":"https://mainnet.base.org","ethereum":"https://ethereum-rpc.publicnode.com"}
+async def _chain_rpc(chain,method,params):
+    async with httpx.AsyncClient(timeout=15) as c:
+        r=await c.post(_CHAIN_RPCS[chain],json={"jsonrpc":"2.0","id":1,"method":method,"params":params}); r.raise_for_status(); d=r.json()
+    if "error" in d: raise RuntimeError(str(d["error"])[:160])
+    return d["result"]
+@app.get("/v1/block-number")
+async def block_number(chain: str = Query("base")):
+    chain=chain.lower()
+    if chain not in _CHAIN_RPCS: return JSONResponse(status_code=400,content={"error":"chain must be base or ethereum"})
+    try:
+        blk=await _chain_rpc(chain,"eth_getBlockByNumber",["latest",False])
+        return {"chain":chain,"block_number":int(blk["number"],16),"block_time_unix":int(blk["timestamp"],16),"block_hash":blk["hash"],"source":"public RPC","price_note":"$0.001 per call"}
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+@app.get("/v1/erc20-balance")
+async def erc20_balance(chain: str = Query("base"), token: str = Query(...), wallet: str = Query(...)):
+    chain=chain.lower()
+    if chain not in _CHAIN_RPCS: return JSONResponse(status_code=400,content={"error":"chain must be base or ethereum"})
+    if not (len(token)==42 and len(wallet)==42 and token.startswith("0x") and wallet.startswith("0x")):
+        return JSONResponse(status_code=400,content={"error":"token and wallet must be 0x addresses"})
+    try:
+        pad=wallet[2:].lower().rjust(64,"0")
+        raw=await _chain_rpc(chain,"eth_call",[{"to":token,"data":"0x70a08231"+pad},"latest"])
+        dec=int(await _chain_rpc(chain,"eth_call",[{"to":token,"data":"0x313ce567"},"latest"]),16)
+        sym_raw=await _chain_rpc(chain,"eth_call",[{"to":token,"data":"0x95d89b41"},"latest"])
+        try:
+            b=bytes.fromhex(sym_raw[2:]); sym=b[64:64+int.from_bytes(b[32:64],"big")].decode() if len(b)>64 else b.rstrip(b"\x00").decode()
+        except Exception: sym=None
+        bal=int(raw,16)
+        return {"chain":chain,"token":token,"wallet":wallet,"symbol":sym,"decimals":dec,"balance_raw":str(bal),"balance":bal/(10**dec),"source":"public RPC","price_note":"$0.0025 per call"}
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+@app.get("/v1/fear-greed/sample")
+async def fear_greed_sample():
+    return _sample_wrap("/v1/fear-greed", None, "Paid: live value + history.")
+@app.get("/v1/fx-rate/sample")
+async def fx_rate_sample():
+    return _sample_wrap("/v1/fx-rate", None, "Paid: live rate + conversion.")
+@app.get("/v1/fear-greed")
+async def fear_greed(days: int = Query(7)):
+    days=max(1,min(30,days))
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r=await c.get("https://api.alternative.me/fng/",params={"limit":days}); r.raise_for_status(); data=r.json()["data"]
+        hist=[{"value":int(d["value"]),"classification":d["value_classification"],"timestamp":int(d["timestamp"])} for d in data]
+        cur=hist[0]; delta=cur["value"]-hist[-1]["value"] if len(hist)>1 else 0
+        return {"value":cur["value"],"classification":cur["classification"],"history":hist,"change_over_period":delta,"trend":"rising" if delta>2 else "falling" if delta<-2 else "flat","extreme":cur["value"]<=25 or cur["value"]>=75,"regime_note":"Extreme fear/greed regimes historically precede reversals; size accordingly. Not financial advice.","source":"alternative.me public Fear & Greed Index","price_note":"$0.0025 per call"}
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
+@app.get("/v1/fx-rate")
+async def fx_rate(from_: str = Query("USD", alias="from"), to: str = Query("CAD"), amount: float = Query(1)):
+    f,t=from_.upper()[:3],to.upper()[:3]
+    if not (f.isalpha() and t.isalpha()): return JSONResponse(status_code=400,content={"error":"currency codes must be 3 letters"})
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r=await c.get("https://api.frankfurter.dev/v1/latest",params={"base":f,"symbols":t}); r.raise_for_status(); d=r.json()
+        rate=d["rates"][t]
+        return {"from":f,"to":t,"rate":rate,"amount":amount,"converted":round(amount*rate,6),"rate_date":d.get("date"),"source":"Frankfurter / ECB reference rates","price_note":"$0.0025 per call"}
+    except Exception as e: return JSONResponse(status_code=502,content={"error":str(e)[:160]})
 
 # --- One-payment all-tools bundle ($0.0977; 20 prices sum to $0.0980) ---
 # One x402 settlement for THIS route. Bazaar/Agentic.Market indexing is
